@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>RUIMNERS — Christmas Games</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- Canvas principal top-down -->
+      <canvas id="game-canvas" aria-label="Percurso de corrida Ruimners"></canvas>
+
+      <!-- 1. TELA DE APRESENTAÇÃO / CAPA -->
+      <section id="screen-landing" class="screen screen--landing screen--visible">
+        <div class="landing-stage">
+          <img
+            id="landing-art-img"
+            class="landing-stage__img"
+            alt="RUIMNERS Christmas Games — Largada"
+          />
+
+          <div class="landing-cta">
+            <div id="landing-loader" class="landing-loader" role="status" aria-live="polite">
+              <div class="landing-loader__meta">
+                <span id="landing-loader-text">Carregando atletas...</span>
+                <span id="landing-loader-pct" class="mono-strong">0%</span>
+              </div>
+              <div class="landing-loader__track">
+                <div id="landing-loader-fill" class="landing-loader__fill"></div>
+              </div>
+            </div>
+
+            <button
+              id="btn-landing-play"
+              class="btn btn--primary btn--landing hidden"
+              type="button"
+              disabled
+            >
+              CORRER!
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. TELA DE ESCOLHA DE ATLETA (CARROSSEL 1 POR VEZ) -->
+      <section id="screen-select" class="screen screen--select hidden">
+        <div class="panel panel--select">
+          <div class="select-topbar">
+            <button id="btn-back-landing" class="btn-back" type="button">← Início</button>
+            <div class="select-topbar__right">
+              <button
+                id="btn-select-mute"
+                class="btn-back"
+                type="button"
+                title="Ligar/desligar som"
+              >
+                🔊 Som
+              </button>
+              <span id="select-counter" class="brand__badge">ATLETA 1 / 4</span>
+            </div>
+          </div>
+
+          <div class="athlete-carousel">
+            <button
+              id="btn-athlete-prev"
+              class="carousel-nav"
+              type="button"
+              aria-label="Atleta anterior"
+            >
+              ‹
+            </button>
+
+            <div id="athlete-portrait-box" class="athlete-portrait-box" aria-live="polite">
+              <div id="select-portrait-stack" class="portrait-stack"></div>
+
+              <span id="select-badge-number" class="portrait-chip portrait-chip--num">#01</span>
+              <span id="select-badge-diff" class="portrait-chip portrait-chip--diff">Médio</span>
+            </div>
+
+            <button
+              id="btn-athlete-next"
+              class="carousel-nav"
+              type="button"
+              aria-label="Próximo atleta"
+            >
+              ›
+            </button>
+          </div>
+
+          <div id="athlete-dots" class="carousel-dots" role="tablist" aria-label="Selecionar atleta"></div>
+
+          <!-- Cartão com giro 3D abaixo da imagem (Frente: Dados | Verso: Top 3 Melhores Tempos) -->
+          <div class="details-flip-scene">
+            <div id="athlete-flip-card" class="details-flip-card">
+              <!-- FRENTE: Dados do atleta -->
+              <div id="athlete-details" class="athlete-details details-face details-face--front">
+                <div class="athlete-details__head">
+                  <div class="athlete-name-row">
+                    <h2 id="select-athlete-name" class="select-title">Rafael Cunha</h2>
+                    <button
+                      id="btn-flip-to-ranking"
+                      class="btn-flip-chip"
+                      type="button"
+                      title="Ver os 3 melhores tempos deste atleta"
+                    >
+                      🏆 Melhores tempos
+                    </button>
+                  </div>
+                  <span id="select-athlete-nick" class="athlete-details__nick">Pace Clássico</span>
+                </div>
+
+                <div class="athlete-stats-row">
+                  <div class="athlete-stat">
+                    <span class="athlete-stat__label">Pace Alvo</span>
+                    <span id="select-athlete-pace" class="athlete-stat__value athlete-stat__value--pace mono-strong">5:11 /km</span>
+                  </div>
+                  <div class="athlete-stat">
+                    <span class="athlete-stat__label">Margem</span>
+                    <span id="select-athlete-tolerance" class="athlete-stat__value mono-strong">±18s</span>
+                  </div>
+                  <div class="athlete-stat">
+                    <span class="athlete-stat__label">Nível</span>
+                    <span id="select-athlete-difficulty" class="athlete-stat__value">Médio</span>
+                  </div>
+                </div>
+
+                <p id="select-athlete-desc" class="athlete-details__desc">
+                  Forte nos 5K e super consistente nos 10K. Cadência firme do começo ao fim.
+                </p>
+
+                <div id="select-athlete-prs" class="athlete-prs" aria-label="Melhores marcas no Strava"></div>
+              </div>
+
+              <!-- VERSO: Top 3 Melhores Tempos do Atleta -->
+              <div class="athlete-details details-face details-face--back" aria-live="polite">
+                <div class="flip-back-head">
+                  <div class="flip-back-title-wrap">
+                    <span class="flip-back-kicker">RANKING DO ATLETA</span>
+                    <h3 id="select-ranking-title" class="flip-back-title">🏆 Top 3 — Rafael Cunha</h3>
+                  </div>
+                  <button
+                    id="btn-flip-to-details"
+                    class="btn-flip-chip btn-flip-chip--back"
+                    type="button"
+                  >
+                    ↩ Dados
+                  </button>
+                </div>
+
+                <div id="select-top3-list" class="ranking-list ranking-list--compact"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="controls-strip">
+            <span><strong>PC:</strong> <kbd>WASD</kbd> + <kbd>Espaço</kbd></span>
+            <span class="controls-strip__sep">•</span>
+            <span><strong>Mobile:</strong> Direcional + Toque</span>
+          </div>
+
+          <button id="btn-start-race" class="btn btn--primary btn--large" type="button">
+            LARGAR!
+          </button>
+        </div>
+      </section>
+
+      <!-- 2. HUD DURANTE A CORRIDA -->
+      <section id="hud-overlay" class="hud hidden" aria-live="polite">
+        <div class="hud__top">
+          <!-- Bloco Esquerdo: Distância e Cronômetro -->
+          <div class="hud-card hud-card--compact">
+            <div class="hud-meta-row">
+              <span id="hud-distance" class="mono-strong">0.00 / 1.00 km</span>
+              <span id="hud-clock" class="mono-muted">0:00.0</span>
+            </div>
+            <div class="progress-track">
+              <div id="hud-progress-fill" class="progress-track__fill"></div>
+            </div>
+            <div class="hud-actions-row">
+              <button id="btn-pause" class="hud-icon-btn" type="button" title="Pausar (P)">
+                ⏸ Pausa
+              </button>
+              <button
+                id="btn-hud-mute"
+                class="hud-icon-btn"
+                type="button"
+                title="Ligar/desligar som"
+              >
+                🔊 Som
+              </button>
+              <button
+                id="btn-toggle-touch"
+                class="hud-icon-btn"
+                type="button"
+                title="Mostrar/ocultar controles touch"
+              >
+                📱 Touch
+              </button>
+            </div>
+          </div>
+
+          <!-- Bloco Central: Velocímetro de Pace + Zona Alvo -->
+          <div class="hud-card hud-card--pace">
+            <div class="pace-header">
+              <div class="pace-current-wrap">
+                <span class="pace-label">PACE ATUAL</span>
+                <span id="hud-pace-value" class="pace-value mono-strong">--:--</span>
+              </div>
+              <div class="pace-target-wrap">
+                <span class="pace-label pace-label--target">
+                  <span
+                    id="hud-cadence-dot"
+                    class="cadence-dot"
+                    title="Ritmo guia de cliques para o pace alvo"
+                  ></span>
+                  ALVO
+                </span>
+                <span id="hud-pace-target" class="pace-target mono-strong">5:40</span>
+              </div>
+            </div>
+
+            <!-- Barra Horizontal de Zona de Pace (Devagar <- Verde -> Rápido) -->
+            <div class="pace-gauge">
+              <div class="pace-gauge__ideal-band"></div>
+              <div id="hud-pace-needle" class="pace-gauge__needle"></div>
+            </div>
+            <div class="pace-gauge__labels">
+              <span>Devagar</span>
+              <span id="hud-zone-status" class="zone-pill zone-pill--warmup">AQUECENDO</span>
+              <span>Rápido</span>
+            </div>
+          </div>
+
+          <!-- Bloco Direito: Fôlego / Ritmo (Game Over se zerar) -->
+          <div class="hud-card hud-card--health">
+            <div class="hud-meta-row">
+              <span class="pace-label">FÔLEGO / RITMO</span>
+              <span id="hud-health-pct" class="mono-strong">100%</span>
+            </div>
+            <div class="health-track">
+              <div id="hud-health-fill" class="health-track__fill"></div>
+            </div>
+            <div id="hud-surface-hint" class="surface-hint">📍 R. Paraná</div>
+          </div>
+        </div>
+
+        <!-- Prompt inicial na linha de largada -->
+        <div id="hud-ready-banner" class="ready-banner">
+          <div class="ready-banner__card">
+            <p class="ready-banner__title">PRONTO NA LARGADA!</p>
+            <p class="ready-banner__hint">
+              Aperte <kbd>Espaço</kbd>, clique ou toque em <strong>PASSADA</strong> no ritmo para começar
+            </p>
+          </div>
+        </div>
+
+        <!-- Overlay de Pausa -->
+        <div id="hud-pause-modal" class="pause-modal hidden">
+          <div class="panel panel--modal">
+            <h2>Corrida Pausada</h2>
+            <p class="modal-subtitle">Respira fundo e volta pro ritmo!</p>
+            <div class="modal-actions">
+              <button id="btn-resume" class="btn btn--primary" type="button">Continuar</button>
+              <button id="btn-pause-restart" class="btn btn--secondary" type="button">Reiniciar</button>
+              <button id="btn-pause-menu" class="btn btn--ghost" type="button">Trocar Atleta</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Controles Mobile (canto esquerdo: direcional / canto direito: toque de passada) -->
+        <div id="mobile-controls" class="mobile-controls hidden">
+          <div id="joystick-zone" class="joystick-zone" aria-label="Direcional do corredor">
+            <div class="joystick-ring">
+              <span class="joystick-arrow joystick-arrow--n">▲</span>
+              <span class="joystick-arrow joystick-arrow--s">▼</span>
+              <span class="joystick-arrow joystick-arrow--w">◀</span>
+              <span class="joystick-arrow joystick-arrow--e">▶</span>
+              <div id="joystick-knob" class="joystick-knob"></div>
+            </div>
+          </div>
+
+          <button id="mobile-stride-btn" class="stride-pad" type="button" aria-label="Dar passada">
+            <span class="stride-pad__icon">👟</span>
+            <span class="stride-pad__label">PASSADA</span>
+            <span class="stride-pad__sub">TOQUE NO RITMO</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 3. TELA DE CONCLUSÃO DE PERCURSO -->
+      <section id="screen-finish" class="screen hidden">
+        <div class="panel panel--result">
+          <div class="result-badge result-badge--win">PERCURSO CONCLUÍDO!</div>
+          <div class="result-grade-row">
+            <div>
+              <h2 id="finish-athlete" class="result-title">Atleta #01</h2>
+              <p class="result-subtitle">Você completou o percurso de Alphaville Gravataí!</p>
+            </div>
+            <div id="finish-grade" class="grade-chip">S</div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-box">
+              <span class="stat-box__label">Pace Médio</span>
+              <span id="finish-avg-pace" class="stat-box__value mono-strong">5:40 /km</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-box__label">Pace Alvo</span>
+              <span id="finish-target-pace" class="stat-box__value mono-strong">5:40 /km</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-box__label">Na Zona Ideal</span>
+              <span id="finish-ideal-pct" class="stat-box__value mono-strong">92%</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-box__label">Tempo Total</span>
+              <span id="finish-time" class="stat-box__value mono-strong">1:08.2</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-box__label">Passadas</span>
+              <span id="finish-strides" class="stat-box__value mono-strong">190</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-box__label">Cones / Poças / Carros</span>
+              <span id="finish-obstacles" class="stat-box__value mono-strong">0 / 1 / 0</span>
+            </div>
+          </div>
+
+          <!-- Salvar Resultado no Ranking Firestore (verificação prévia de Top 10) -->
+          <form id="finish-save-form" class="save-score-box" novalidate>
+            <label id="finish-save-label" for="finish-player-name" class="save-score-box__label">
+              Verificando sua posição no Top 10...
+            </label>
+            <div id="finish-save-row" class="save-score-box__row hidden">
+              <input
+                id="finish-player-name"
+                class="save-score-input"
+                type="text"
+                maxlength="20"
+                autocomplete="nickname"
+                placeholder="Seu nome ou apelido"
+                required
+              />
+              <button id="btn-save-score" class="btn btn--primary btn--save" type="submit">
+                Salvar
+              </button>
+            </div>
+            <p id="finish-save-feedback" class="save-score-feedback hidden"></p>
+          </form>
+
+          <!-- Top 10 Melhores Tempos do Atleta -->
+          <div class="finish-leaderboard">
+            <div class="finish-leaderboard__head">
+              <span id="finish-ranking-title" class="finish-leaderboard__title">🏆 Top 10 — Atleta</span>
+              <span class="finish-leaderboard__sub">Menor tempo</span>
+            </div>
+            <div id="finish-top10-list" class="ranking-list ranking-list--top10"></div>
+          </div>
+
+          <div class="result-actions">
+            <button id="btn-finish-retry" class="btn btn--primary" type="button">Correr Novamente</button>
+            <button id="btn-finish-menu" class="btn btn--secondary" type="button">Trocar Atleta</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. TELA DE GAME OVER -->
+      <section id="screen-gameover" class="screen hidden">
+        <div class="panel panel--result">
+          <div class="result-badge result-badge--loss">FIM DE CORRIDA</div>
+          <h2 id="gameover-headline" class="result-title">Quebrou no Pace!</h2>
+          <p id="gameover-reason" class="result-subtitle">
+            Você acelerou demais e o fôlego acabou antes da chegada.
+          </p>
+
+          <div class="stats-grid">
+            <div class="stat-box">
+              <span class="stat-box__label">Distância</span>
+              <span id="gameover-distance" class="stat-box__value mono-strong">0.48 / 1.00 km</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-box__label">Pace Médio</span>
+              <span id="gameover-avg-pace" class="stat-box__value mono-strong">4:45 /km</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-box__label">Pace Alvo</span>
+              <span id="gameover-target-pace" class="stat-box__value mono-strong">5:40 /km</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-box__label">Na Zona Ideal</span>
+              <span id="gameover-ideal-pct" class="stat-box__value mono-strong">38%</span>
+            </div>
+          </div>
+
+          <!-- Salvar Resultado no Ranking Firestore (verificação prévia de Top 10) -->
+          <form id="finish-save-form" class="save-score-box" novalidate>
+            <label id="finish-save-label" for="finish-player-name" class="save-score-box__label">
+              Verificando sua posição no Top 10...
+            </label>
+            <div id="finish-save-row" class="save-score-box__row hidden">
+              <input
+                id="finish-player-name"
+                class="save-score-input"
+                type="text"
+                maxlength="20"
+                autocomplete="nickname"
+                placeholder="Seu nome ou apelido"
+                required
+              />
+              <button id="btn-save-score" class="btn btn--primary btn--save" type="submit">
+                Salvar
+              </button>
+            </div>
+            <p id="finish-save-feedback" class="save-score-feedback hidden"></p>
+          </form>
+
+          <!-- Top 10 Melhores Tempos do Atleta -->
+          <div class="finish-leaderboard">
+            <div class="finish-leaderboard__head">
+              <span id="finish-ranking-title" class="finish-leaderboard__title">🏆 Top 10 — Atleta</span>
+              <span class="finish-leaderboard__sub">Menor tempo</span>
+            </div>
+            <div id="finish-top10-list" class="ranking-list ranking-list--top10"></div>
+          </div>
+
+          <div class="result-actions">
+            <button id="btn-gameover-retry" class="btn btn--primary" type="button">Tentar Novamente</button>
+            <button id="btn-gameover-menu" class="btn btn--secondary" type="button">Trocar Atleta</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

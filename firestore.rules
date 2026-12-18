@@ -1,0 +1,45 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /leaderboards/{athleteId}/runs/{runId} {
+      // Qualquer jogador pode consultar os rankings (Top 3 e Top 10)
+      allow read: if true;
+
+      // Permite apenas criar novos tempos com validação básica anti-trapaça
+      allow create: if request.resource.data.keys().hasAll([
+          'athleteId',
+          'playerName',
+          'elapsedRealSec',
+          'averagePaceSec',
+          'timeInIdealPercent',
+          'grade',
+          'createdAtMs'
+        ])
+        && request.resource.data.athleteId == athleteId
+        && request.resource.data.playerName is string
+        && request.resource.data.playerName.size() >= 2
+        && request.resource.data.playerName.size() <= 20
+        && request.resource.data.elapsedRealSec is number
+        && request.resource.data.elapsedRealSec >= 30
+        && request.resource.data.elapsedRealSec <= 600
+        && request.resource.data.averagePaceSec is number
+        && request.resource.data.averagePaceSec >= 150
+        && request.resource.data.averagePaceSec <= 1200
+        && request.resource.data.timeInIdealPercent is number
+        && request.resource.data.timeInIdealPercent >= 0
+        && request.resource.data.timeInIdealPercent <= 100
+        && request.resource.data.grade in ['S', 'A', 'B', 'C']
+        && request.resource.data.createdAtMs is number;
+
+      // Ninguém pode alterar ou apagar recordes já salvos
+      allow update, delete: if false;
+    }
+
+    // Configurações remotas do jogo (ex: config/theme -> { activeTheme: "natal" | "default" })
+    match /config/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+}
