@@ -14,6 +14,7 @@ describe('SoundManager', () => {
 
     // Deve ser completamente seguro chamar os efeitos em ambiente Node/headless
     expect(() => {
+      sound.installUnlockListeners();
       sound.unlock();
       sound.startMusic('natal');
       expect(sound.getActiveMusicTheme()).toBe('natal');

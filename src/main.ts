@@ -5,6 +5,7 @@ import { ATHLETES, type Athlete } from './data/athletes';
 import { preloadImages } from './game/assetPreloader';
 import { GameEngine } from './game/engine';
 import { GameInput } from './game/input';
+import { soundManager } from './game/sound';
 import { getThemeDecorator, THEME_REGISTRY, type SeasonTheme } from './game/themes';
 import { DEFAULT_THEME, loadThemeSettings } from './services/remoteConfig';
 import { GameUI } from './ui/screens';
@@ -33,6 +34,7 @@ function bootstrap(): void {
   }
 
   const initialLandingUrl = applyLandingThemeVisuals(DEFAULT_THEME);
+  soundManager.installUnlockListeners();
 
   let selectedAthlete: Athlete = ATHLETES[0];
   let engine: GameEngine | null = null;

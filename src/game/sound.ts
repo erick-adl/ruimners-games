@@ -4,6 +4,48 @@ export type FootstepSurface = 'road' | 'puddle' | 'offroad';
 
 const MUTE_STORAGE_KEY = 'ruimners_sound_muted';
 
+/**
+ * Gera um micro WAV silencioso (0.1s, 8kHz, 8-bit PCM = ~844 bytes) em Data URI.
+ * Tocar esse elemento <audio playsinline> no primeiro toque faz o iPhone (iOS 14-16 e WKWebView)
+ * trocar a sessão de áudio de Ambient para Playback — liberando o som mesmo com a chave no silencioso!
+ */
+function buildSilentWavDataUri(): string | null {
+  if (typeof globalThis.btoa !== 'function') return null;
+  const sampleRate = 8000;
+  const numSamples = 800; // 0.1s de silêncio
+  const byteLength = 44 + numSamples;
+  const buf = new ArrayBuffer(byteLength);
+  const view = new DataView(buf);
+  const bytes = new Uint8Array(buf);
+
+  const writeStr = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i++) {
+      view.setUint8(offset + i, text.charCodeAt(i));
+    }
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + numSamples, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);         // PCM header size
+  view.setUint16(20, 1, true);          // PCM format
+  view.setUint16(22, 1, true);          // 1 canal (mono)
+  view.setUint32(24, sampleRate, true); // 8000 Hz
+  view.setUint32(28, sampleRate, true); // byteRate (8-bit mono)
+  view.setUint16(32, 1, true);          // blockAlign
+  view.setUint16(34, 8, true);          // 8 bits per sample
+  writeStr(36, 'data');
+  view.setUint32(40, numSamples, true);
+  bytes.fill(0x80, 44);                 // 0x80 = silêncio exato em PCM 8-bit unsigned
+
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return `data:audio/wav;base64,${globalThis.btoa(binary)}`;
+}
+
 interface MelodyNote {
   freq: number; // 0 = pausa
   beats: number;
@@ -82,6 +124,9 @@ export class SoundManager {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private silentHtmlAudio: HTMLAudioElement | null = null;
+  private iosAudioChannelUnlocked = false;
+  private unlockListenersInstalled = false;
   private muted: boolean;
 
   private musicTimerId: ReturnType<typeof setInterval> | null = null;
@@ -122,14 +167,59 @@ export class SoundManager {
   }
 
   /**
+   * Instala listeners globais de toque/clique (`touchstart`, `touchend`, `click`)
+   * para garantir o desbloqueio do áudio no iPhone (Safari e navegador interno do WhatsApp).
+   */
+  public installUnlockListeners(): void {
+    if (this.unlockListenersInstalled) return;
+    const win = globalThis.window;
+    if (!win || typeof win.addEventListener !== 'function') return;
+
+    this.unlockListenersInstalled = true;
+    const handleGesture = () => {
+      this.unlock();
+    };
+
+    win.addEventListener('touchstart', handleGesture, { passive: true, capture: true });
+    win.addEventListener('touchend', handleGesture, { passive: true, capture: true });
+    win.addEventListener('click', handleGesture, { passive: true, capture: true });
+    win.addEventListener('pageshow', handleGesture, { passive: true });
+  }
+
+  /**
    * Deve ser chamado no primeiro gesto do usuário (clique/toque) para liberar o áudio no mobile.
+   * No iPhone, ativa o canal de mídia (`playback`), trata tanto `'suspended'` quanto `'interrupted'`
+   * e dispara um buffer silencioso síncrono dentro do gesto.
    */
   public unlock(): void {
+    this.enableIosPlaybackSession();
+
     const ctx = this.ensureContext();
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
+
+    // 1. Disparo síncrono de 1 sample silencioso dentro do gesto (exigido por versões do Safari/WKWebView)
+    try {
+      const silentBuf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = silentBuf;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // Ignora caso o ambiente não suporte criação síncrona
     }
+
+    // 2. No iOS, o estado pode ser 'suspended' OU 'interrupted' — ambos precisam de resume()!
+    if ((ctx.state as string) !== 'running') {
+      void ctx
+        .resume()
+        .then(() => {
+          if (this.musicActive && !this.muted && this.musicTimerId === null) {
+            this.beginMusicLoopForTheme(this.musicTheme);
+          }
+        })
+        .catch(() => {});
+    }
+
     if (this.musicActive && !this.muted && this.musicTimerId === null) {
       this.beginMusicLoopForTheme(this.musicTheme);
     }
@@ -145,9 +235,11 @@ export class SoundManager {
 
     if (this.muted) return;
 
+    this.enableIosPlaybackSession();
+
     const ctx = this.ensureContext();
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
+    if ((ctx.state as string) !== 'running') {
       void ctx.resume().catch(() => {});
     }
     this.beginMusicLoopForTheme(theme);
@@ -575,6 +667,9 @@ export class SoundManager {
 
     const tick = () => {
       if (!this.ctx || !this.masterGain || this.muted || this.ctx.state !== 'running') return;
+      if (this.nextNoteTime < this.ctx.currentTime - 0.1) {
+        this.nextNoteTime = this.ctx.currentTime + 0.04;
+      }
       while (this.nextNoteTime < this.ctx.currentTime + scheduleAheadSec) {
         const stepInBar = this.beatCounter % 16;
         const stepInPhrase = this.beatCounter % 64;
@@ -710,6 +805,9 @@ export class SoundManager {
 
     const tick = () => {
       if (!this.ctx || !this.masterGain || this.muted || this.ctx.state !== 'running') return;
+      if (this.nextNoteTime < this.ctx.currentTime - 0.1) {
+        this.nextNoteTime = this.ctx.currentTime + 0.04;
+      }
       while (this.nextNoteTime < this.ctx.currentTime + scheduleAheadSec) {
         const note = JINGLE_BELLS_MELODY[this.noteIndex];
         const dur = note.beats * beatDurationSec;
@@ -803,6 +901,56 @@ export class SoundManager {
     gain.connect(this.masterGain);
     src.start(start);
     src.stop(start + 0.085);
+  }
+
+  /**
+   * Solicita ao iOS (iPhone/iPad) o canal de áudio `playback` para que a Web Audio API
+   * toque mesmo com a chave lateral do iPhone no modo silencioso.
+   */
+  private enableIosPlaybackSession(): void {
+    // 1. iOS 17+ Safari Audio Session API oficial
+    try {
+      const nav = globalThis.navigator as unknown as {
+        audioSession?: { type?: string };
+      };
+      if (nav?.audioSession && nav.audioSession.type !== 'playback') {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // Ignora em navegadores sem audioSession
+    }
+
+    // 2. Fallback para iOS 14-16 e WKWebView (WhatsApp/Instagram): <audio playsinline> silencioso
+    if (this.iosAudioChannelUnlocked) return;
+    if (typeof globalThis.Audio !== 'function') return;
+
+    try {
+      if (!this.silentHtmlAudio) {
+        const wavUri = buildSilentWavDataUri();
+        if (!wavUri) return;
+        const el = new globalThis.Audio(wavUri);
+        el.preload = 'auto';
+        (el as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
+        el.setAttribute('playsinline', '');
+        el.setAttribute('webkit-playsinline', '');
+        this.silentHtmlAudio = el;
+      }
+
+      const playPromise = this.silentHtmlAudio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        void playPromise
+          .then(() => {
+            this.iosAudioChannelUnlocked = true;
+          })
+          .catch(() => {
+            // Tentará novamente no próximo toque do usuário
+          });
+      } else {
+        this.iosAudioChannelUnlocked = true;
+      }
+    } catch {
+      // Ignora em ambientes sem HTMLAudioElement
+    }
   }
 
   private ensureContext(): AudioContext | null {
