@@ -22,10 +22,10 @@ Este procedimento garante que novos corredores sejam integrados com paces reais 
 
 3. **Calcular Pace Alvo, Margem e Dificuldade:**
    - **Prioridade do pace alvo:** use o **RP de 10 km** (`totalSegundos / 10`, arredondado para inteiro). Se o atleta ainda não tiver marca de 10 km no print, use o **RP de 5 km** (`totalSegundos / 5`) e informe o usuário.
-   - **Tabela de referência para `paceToleranceSec` e `difficulty`:**
-     - `< 265 s/km` (`< 4:25 /km`): margem `14–15s`, nível `'Difícil'`
+   - **Tabela de referência para `paceToleranceSec` e `difficulty`:** *(no jogo, cliques rápidos "dedinho nervoso" são mais fáceis do que segurar cliques espaçados!)*
+     - `< 265 s/km` (`< 4:25 /km`): margem `14–15s`, nível `'Fácil'`
      - `265–345 s/km` (`4:25–5:45 /km`): margem `17–19s`, nível `'Médio'`
-     - `> 345 s/km` (`> 5:45 /km`): margem `21–24s`, nível `'Fácil'`
+     - `> 345 s/km` (`> 5:45 /km`): margem `21–24s`, nível `'Difícil'`
    - **Validação de jogabilidade e Firestore:**
      - `1000 / targetPaceSecPerKm` deve ficar entre `GAME_CONFIG.MIN_DISPLAY_SPEED_MPS` (`0.85`) e `GAME_CONFIG.MAX_SPEED_MPS` (`6.2`).
      - Tempo esperado de 1.0 km arcade (`targetPaceSecPerKm / 5`) deve ficar confortavelmente dentro de `30s..600s` (regra de `firestore.rules`).
