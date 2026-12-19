@@ -23,6 +23,10 @@
           />
 
           <div class="landing-cta">
+            <div class="landing-news-badge">
+              ✨ NOVIDADE: 2 novos personagens disponíveis!
+            </div>
+
             <div id="landing-loader" class="landing-loader" role="status" aria-live="polite">
               <div class="landing-loader__meta">
                 <span id="landing-loader-text">Carregando atletas...</span>
@@ -78,6 +82,9 @@
 
               <span id="select-badge-number" class="portrait-chip portrait-chip--num">#01</span>
               <span id="select-badge-diff" class="portrait-chip portrait-chip--diff">Médio</span>
+              <span id="select-badge-special" class="portrait-chip portrait-chip--special hidden">
+                ★ PERSONAGEM ESPECIAL
+              </span>
             </div>
 
             <button
@@ -125,6 +132,11 @@
                     <span class="athlete-stat__label">Nível</span>
                     <span id="select-athlete-difficulty" class="athlete-stat__value">Médio</span>
                   </div>
+                </div>
+
+                <div id="select-athlete-trait" class="athlete-trait-pill" aria-label="Atributo especial do atleta">
+                  <span class="athlete-trait-pill__title">⚡ Turbo Estendido</span>
+                  <span class="athlete-trait-pill__desc">Raio RUIMNERS dura +0,25s e perde menos pace em cones</span>
                 </div>
 
                 <p id="select-athlete-desc" class="athlete-details__desc">
@@ -222,11 +234,12 @@
               </div>
             </div>
 
-            <!-- Barra Horizontal de Zona de Pace (Devagar <- Verde -> Rápido) -->
-            <div class="pace-gauge">
-              <div class="pace-gauge__ideal-band"></div>
+            <!-- Barra Horizontal de Zona de Pace (escala real: 8:30 /km <- Verde -> 3:00 /km) -->
+            <div id="hud-pace-gauge" class="pace-gauge">
+              <div id="hud-pace-ideal-band" class="pace-gauge__ideal-band"></div>
               <div id="hud-pace-needle" class="pace-gauge__needle"></div>
             </div>
+            <div id="hud-pace-event" class="pace-event-banner hidden"></div>
             <div class="pace-gauge__labels">
               <span>Devagar</span>
               <span id="hud-zone-status" class="zone-pill zone-pill--warmup">AQUECENDO</span>

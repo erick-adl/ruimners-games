@@ -1,3 +1,4 @@
+import type { Athlete } from '../data/athletes';
 import { GAME_CONFIG } from './config';
 import type { SeasonTheme } from './themes';
 import { sampleTrackAtS, type TrackData } from './track';
@@ -85,6 +86,7 @@ export function stepTraffic(
   dt: number,
   theme: SeasonTheme = 'default',
   rng: () => number = Math.random,
+  difficulty: Athlete['difficulty'] = 'Médio',
 ): TrafficAudioEvents {
   const audioEvents: TrafficAudioEvents = {
     horn: false,
@@ -96,6 +98,7 @@ export function stepTraffic(
 
   const runnerS = runnerProjection.s;
   const duplicatedLimitS = track.totalLengthPx * 0.74;
+  const trafficInterval = GAME_CONFIG.TRAFFIC_INTERVAL_BY_DIFFICULTY[difficulty];
 
   // 1. Spawn de veículos vindo por trás na pista principal (após aquecimento e antes do sprint final)
   const canSpawnOvertaking =
@@ -133,8 +136,8 @@ export function stepTraffic(
       });
 
       state.nextOvertakeTimerSec = randomRange(
-        GAME_CONFIG.TRAFFIC_SPAWN_MIN_SEC,
-        GAME_CONFIG.TRAFFIC_SPAWN_MAX_SEC,
+        trafficInterval.minSec,
+        trafficInterval.maxSec,
         rng,
       );
     } else {
@@ -166,8 +169,8 @@ export function stepTraffic(
         });
 
         state.nextOvertakeTimerSec = randomRange(
-          GAME_CONFIG.TRAFFIC_SPAWN_MIN_SEC,
-          GAME_CONFIG.TRAFFIC_SPAWN_MAX_SEC,
+          trafficInterval.minSec,
+          trafficInterval.maxSec,
           rng,
         );
       }

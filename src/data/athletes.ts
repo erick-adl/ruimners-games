@@ -12,6 +12,40 @@ import atleta11Portrait from '../assets/images/atletas/atleta-11.jpeg';
 import atleta12Portrait from '../assets/images/atletas/atleta-12.jpeg';
 import atleta13Portrait from '../assets/images/atletas/atleta-13.jpeg';
 import atleta14Portrait from '../assets/images/atletas/atleta-14.jpeg';
+import atleta15Portrait from '../assets/images/atletas/atleta-15.jpeg';
+import atleta16Portrait from '../assets/images/atletas/atleta-16.jpeg';
+
+export type AthleteTraitId = 'marathon_engine' | 'turbo_boost' | 'agile_stride';
+
+export type AthleteDashVisual = 'electric' | 'green_eclipse';
+
+export interface AthleteTraitMeta {
+  id: AthleteTraitId;
+  icon: string;
+  label: string;
+  summary: string;
+}
+
+export const ATHLETE_TRAITS: Record<AthleteTraitId, AthleteTraitMeta> = {
+  marathon_engine: {
+    id: 'marathon_engine',
+    icon: '🛡️',
+    label: 'Motor de Maratona',
+    summary: 'Fôlego drena 18% mais devagar fora da zona verde',
+  },
+  turbo_boost: {
+    id: 'turbo_boost',
+    icon: '⚡',
+    label: 'Turbo Estendido',
+    summary: 'Raio RUIMNERS dura +0,25s e perde menos pace em cones',
+  },
+  agile_stride: {
+    id: 'agile_stride',
+    icon: '👟',
+    label: 'Desvio Ágil',
+    summary: 'Vira +28% mais rápido e sofre menos arrasto em poças',
+  },
+};
 
 export interface Athlete {
   id: string;
@@ -21,6 +55,11 @@ export interface Athlete {
   targetPaceSecPerKm: number; // pace alvo baseado no RP de 10K no Strava
   paceToleranceSec: number;   // margem para cima ou para baixo (s/km)
   difficulty: 'Fácil' | 'Médio' | 'Difícil';
+  traitId: AthleteTraitId;    // atributo passivo especial inspirado no perfil real
+  dashVisual?: AthleteDashVisual; // visual exclusivo ao ativar o dash do Raio RUIMNERS
+  isSpecial?: boolean;        // destaca o retrato com moldura dourada especial no carrossel
+  impulseMultiplier: number;  // sensibilidade de cada clique (peso da passada)
+  dragMultiplier: number;     // inércia / desaceleração natural do corredor
   jerseyColor: string;
   accentColor: string;
   shortsColor: string;
@@ -42,6 +81,9 @@ export const ATHLETES: Athlete[] = [
     targetPaceSecPerKm: 311, // 5:11 /km (10K em 51:53)
     paceToleranceSec: 18,
     difficulty: 'Médio',
+    traitId: 'turbo_boost',
+    impulseMultiplier: 1.0,
+    dragMultiplier: 1.0,
     jerseyColor: '#334155',
     accentColor: '#f8fafc',
     shortsColor: '#0f172a',
@@ -59,13 +101,16 @@ export const ATHLETES: Athlete[] = [
     targetPaceSecPerKm: 257, // 4:17 /km (10K em 42:48)
     paceToleranceSec: 15,
     difficulty: 'Fácil',
+    traitId: 'marathon_engine',
+    impulseMultiplier: 1.05,
+    dragMultiplier: 1.08,
     jerseyColor: '#a3e635',
     accentColor: '#111827',
     shortsColor: '#0f172a',
     skinTone: '#d9a074',
     hairColor: '#3f3f46',
-    description: 'Motor de maratona e 50K! Pace alto perfeito para soltar o dedinho rápido e embalar fácil.',
-    stravaHighlights: ['10K 42:48', '42K 3:28:23', '50K 7:07:04'],
+    description: 'Motor de maratona e 80K! Pace alto perfeito para soltar o dedinho rápido e embalar fácil.',
+    stravaHighlights: ['10K 42:48', '42K 3:28:23', '80K 7:07:04'],
     portraitUrl: atleta2Portrait,
   },
   {
@@ -76,6 +121,9 @@ export const ATHLETES: Athlete[] = [
     targetPaceSecPerKm: 229, // 3:49 /km (10K em 38:08)
     paceToleranceSec: 14,
     difficulty: 'Fácil',
+    traitId: 'turbo_boost',
+    impulseMultiplier: 1.05,
+    dragMultiplier: 1.08,
     jerseyColor: '#f97316',
     accentColor: '#fef3c7',
     shortsColor: '#1e3a8a',
@@ -93,6 +141,9 @@ export const ATHLETES: Athlete[] = [
     targetPaceSecPerKm: 370, // 6:10 /km (10K em 1:01:40)
     paceToleranceSec: 21,
     difficulty: 'Difícil',
+    traitId: 'agile_stride',
+    impulseMultiplier: 1.07,
+    dragMultiplier: 0.92,
     jerseyColor: '#7c2d12',
     accentColor: '#f472b6',
     shortsColor: '#f472b6',
@@ -110,6 +161,9 @@ export const ATHLETES: Athlete[] = [
     targetPaceSecPerKm: 383, // 6:23 /km (10K em 1:03:53)
     paceToleranceSec: 22,
     difficulty: 'Difícil',
+    traitId: 'agile_stride',
+    impulseMultiplier: 1.07,
+    dragMultiplier: 0.92,
     jerseyColor: '#22c55e',
     accentColor: '#0f172a',
     shortsColor: '#0f172a',
@@ -127,6 +181,9 @@ export const ATHLETES: Athlete[] = [
     targetPaceSecPerKm: 388, // 6:28 /km (10K em 1:04:44)
     paceToleranceSec: 22,
     difficulty: 'Difícil',
+    traitId: 'marathon_engine',
+    impulseMultiplier: 1.07,
+    dragMultiplier: 0.92,
     jerseyColor: '#84cc16',
     accentColor: '#0f172a',
     shortsColor: '#0f172a',
@@ -144,6 +201,9 @@ export const ATHLETES: Athlete[] = [
     targetPaceSecPerKm: 290, // 4:50 /km (10K em 48:15)
     paceToleranceSec: 17,
     difficulty: 'Médio',
+    traitId: 'marathon_engine',
+    impulseMultiplier: 1.0,
+    dragMultiplier: 1.0,
     jerseyColor: '#18181b',
     accentColor: '#c8ff00',
     shortsColor: '#0f172a',
@@ -161,6 +221,9 @@ export const ATHLETES: Athlete[] = [
     targetPaceSecPerKm: 289, // 4:49 /km (10K em 48:12)
     paceToleranceSec: 17,
     difficulty: 'Médio',
+    traitId: 'turbo_boost',
+    impulseMultiplier: 1.0,
+    dragMultiplier: 1.0,
     jerseyColor: '#dc2626',
     accentColor: '#22d3ee',
     shortsColor: '#785143',
@@ -178,6 +241,9 @@ export const ATHLETES: Athlete[] = [
     targetPaceSecPerKm: 339, // 5:39 /km (10K em 56:30)
     paceToleranceSec: 19,
     difficulty: 'Médio',
+    traitId: 'agile_stride',
+    impulseMultiplier: 1.0,
+    dragMultiplier: 1.0,
     jerseyColor: '#dc2626',
     accentColor: '#f97316',
     shortsColor: '#f1f5f9',
@@ -195,6 +261,9 @@ export const ATHLETES: Athlete[] = [
     targetPaceSecPerKm: 430, // 7:10 /km (5K em 35:52)
     paceToleranceSec: 24,
     difficulty: 'Difícil',
+    traitId: 'agile_stride',
+    impulseMultiplier: 1.07,
+    dragMultiplier: 0.92,
     jerseyColor: '#4b7355',
     accentColor: '#f97316',
     shortsColor: '#0f172a',
@@ -212,6 +281,9 @@ export const ATHLETES: Athlete[] = [
     targetPaceSecPerKm: 429, // 7:09 /km (10K em 1:11:32)
     paceToleranceSec: 24,
     difficulty: 'Difícil',
+    traitId: 'agile_stride',
+    impulseMultiplier: 1.07,
+    dragMultiplier: 0.92,
     jerseyColor: '#1d4ed8',
     accentColor: '#38bdf8',
     shortsColor: '#0f172a',
@@ -229,6 +301,9 @@ export const ATHLETES: Athlete[] = [
     targetPaceSecPerKm: 372, // 6:12 /km (10K em 1:01:58)
     paceToleranceSec: 21,
     difficulty: 'Difícil',
+    traitId: 'marathon_engine',
+    impulseMultiplier: 1.07,
+    dragMultiplier: 0.92,
     jerseyColor: '#18181b',
     accentColor: '#c8ff00',
     shortsColor: '#0f172a',
@@ -246,6 +321,9 @@ export const ATHLETES: Athlete[] = [
     targetPaceSecPerKm: 327, // 5:27 /km (10K em 54:25)
     paceToleranceSec: 19,
     difficulty: 'Médio',
+    traitId: 'marathon_engine',
+    impulseMultiplier: 1.0,
+    dragMultiplier: 1.0,
     jerseyColor: '#3f3828',
     accentColor: '#a3e635',
     shortsColor: '#0f172a',
@@ -263,6 +341,9 @@ export const ATHLETES: Athlete[] = [
     targetPaceSecPerKm: 258, // 4:18 /km (10K em 42:57)
     paceToleranceSec: 15,
     difficulty: 'Fácil',
+    traitId: 'marathon_engine',
+    impulseMultiplier: 1.05,
+    dragMultiplier: 1.08,
     jerseyColor: '#18181b',
     accentColor: '#3b82f6',
     shortsColor: '#1e293b',
@@ -271,5 +352,47 @@ export const ATHLETES: Athlete[] = [
     description: 'Colete de hidratação no peito e motor de maratona! Ritmo forte de 4:18 ideal para mandar ver nos cliques.',
     stravaHighlights: ['10K 42:57', '21K 1:36:23', '42K 4:08:50'],
     portraitUrl: atleta14Portrait,
+  },
+  {
+    id: 'atleta-15',
+    number: '15',
+    name: 'Jaíne de Oliveira',
+    nickname: 'Sub-56 nos 10K',
+    targetPaceSecPerKm: 334, // 5:34 /km (10K em 55:43)
+    paceToleranceSec: 19,
+    difficulty: 'Médio',
+    traitId: 'turbo_boost',
+    impulseMultiplier: 1.0,
+    dragMultiplier: 1.0,
+    jerseyColor: '#18181b',
+    accentColor: '#a3e635',
+    shortsColor: '#1e293b',
+    skinTone: '#dfa275',
+    hairColor: '#4a2c18',
+    description: '80 corridas no Strava, tiro de 3:16 no 1K e sub-56 nos 10K! Meião neon no pé e cadência firme até os 15K.',
+    stravaHighlights: ['10K 55:43', '5K 26:13', '15K 1:42:56'],
+    portraitUrl: atleta15Portrait,
+  },
+  {
+    id: 'atleta-16',
+    number: '16',
+    name: 'Padre Walker',
+    nickname: 'Velozes & Abençoados',
+    targetPaceSecPerKm: 316, // 5:16 /km (Meia Maratona real em 1:51:06)
+    paceToleranceSec: 18,
+    difficulty: 'Médio',
+    traitId: 'turbo_boost',
+    dashVisual: 'green_eclipse',
+    isSpecial: true,
+    impulseMultiplier: 1.0,
+    dragMultiplier: 1.0,
+    jerseyColor: '#18181b',
+    accentColor: '#22c55e',
+    shortsColor: '#09090b',
+    skinTone: '#d99c6e',
+    hairColor: '#b48a4e',
+    description: 'Padre, maratonista, ultra 80K e crossfiteiro! No Raio RUIMNERS, ativa o modo Velozes & Abençoados no icônico carrinho verde!',
+    stravaHighlights: ['21K 1:51:06', '42K 4:10:02', '80K 7:09:01'],
+    portraitUrl: atleta16Portrait,
   },
 ];

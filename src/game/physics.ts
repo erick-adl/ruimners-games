@@ -1,3 +1,4 @@
+import type { Athlete } from '../data/athletes';
 import { GAME_CONFIG } from './config';
 import { projectPointToTrack, type TrackData } from './track';
 import type { RunnerState, TrackProjection, Vec2 } from './types';
@@ -30,14 +31,18 @@ export function paceSecToSpeedMps(paceSecPerKm: number): number {
 }
 
 /**
- * Calcula o intervalo ideal entre cliques (segundos) para sustentar o pace alvo no asfalto limpo.
- * Usado pelo pulso guia sutil no HUD para ajudar o jogador a sentir a cadência certa.
+ * Calcula o intervalo ideal entre cliques (segundos) para sustentar o pace alvo no asfalto limpo,
+ * levando em conta o peso da passada (impulso e arrasto) do atleta.
  */
-export function computeIdealTapIntervalSec(targetPaceSecPerKm: number): number {
+export function computeIdealTapIntervalSec(
+  targetPaceSecPerKm: number,
+  impulseMultiplier = 1,
+  dragMultiplier = 1,
+): number {
   const targetSpeed = paceSecToSpeedMps(targetPaceSecPerKm);
-  const tapsPerSec =
-    (GAME_CONFIG.DRAG_RATE * targetSpeed + GAME_CONFIG.LINEAR_STOP_DRAG) /
-    GAME_CONFIG.STRIDE_IMPULSE_MPS;
+  const effectiveImpulse = GAME_CONFIG.STRIDE_IMPULSE_MPS * impulseMultiplier;
+  const effectiveDrag = GAME_CONFIG.DRAG_RATE * dragMultiplier;
+  const tapsPerSec = (effectiveDrag * targetSpeed + GAME_CONFIG.LINEAR_STOP_DRAG) / effectiveImpulse;
   return tapsPerSec > 0 ? 1 / tapsPerSec : 0.4;
 }
 
@@ -95,14 +100,13 @@ export function createInitialRunnerState(track: TrackData): RunnerState {
 }
 
 /**
- * Aplica um impulso de passada (chamado a cada clique, Espaço ou toque mobile).
+ * Aplica um impulso de passada (chamado a cada clique, Espaço ou toque mobile),
+ * respeitando a sensibilidade de passada (`impulseMultiplier`) do atleta.
  */
-export function applyStrideImpulse(runner: RunnerState): void {
+export function applyStrideImpulse(runner: RunnerState, athlete?: Athlete): void {
   if (runner.dashTimerSec <= 0) {
-    runner.speedMps = Math.min(
-      GAME_CONFIG.MAX_SPEED_MPS,
-      runner.speedMps + GAME_CONFIG.STRIDE_IMPULSE_MPS,
-    );
+    const impulse = GAME_CONFIG.STRIDE_IMPULSE_MPS * (athlete?.impulseMultiplier ?? 1);
+    runner.speedMps = Math.min(GAME_CONFIG.MAX_SPEED_MPS, runner.speedMps + impulse);
   }
   runner.strideCount += 1;
   runner.lastFoot = runner.lastFoot === 'left' ? 'right' : 'left';
@@ -126,6 +130,7 @@ export function stepRunnerPhysics(
   inputDir: Vec2,
   dt: number,
   track: TrackData,
+  athlete?: Athlete,
 ): PhysicsStepEvents {
   const events: PhysicsStepEvents = {
     hitCone: false,
@@ -137,7 +142,11 @@ export function stepRunnerPhysics(
 
   if (dt <= 0) return events;
 
-  // 0. Coleta do power-up "Raio RUIMNERS" (ativa dash/sprint elétrico protegido!)
+  const isTurboTrait = athlete?.traitId === 'turbo_boost';
+  const isAgileTrait = athlete?.traitId === 'agile_stride';
+  const isGreenEclipse = athlete?.dashVisual === 'green_eclipse';
+
+  // 0. Coleta do power-up "Raio RUIMNERS" (ativa dash/sprint elétrico — ou 2s no carrinho verde do Padre Walker!)
   for (const powerup of track.powerups) {
     if (powerup.collected) continue;
     const dx = runner.x - powerup.x;
@@ -148,7 +157,10 @@ export function stepRunnerPhysics(
       if (runner.dashTimerSec <= 0) {
         runner.preDashSpeedMps = Math.max(runner.speedMps, runner.smoothedSpeedMps);
       }
-      runner.dashTimerSec = GAME_CONFIG.DASH_DURATION_SEC;
+      runner.dashTimerSec = isGreenEclipse
+        ? GAME_CONFIG.GREEN_ECLIPSE_DASH_DURATION_SEC
+        : GAME_CONFIG.DASH_DURATION_SEC +
+          (isTurboTrait ? GAME_CONFIG.TRAIT_TURBO_DASH_BONUS_SEC : 0);
       events.collectedBolt = true;
       break;
     }
@@ -159,12 +171,14 @@ export function stepRunnerPhysics(
     runner.dashTimerSec = Math.max(0, runner.dashTimerSec - dt);
   }
 
-  // 1. Rotação suave na direção do WASD / joystick (no dash, acompanha suavemente a curva da pista se soltar)
+  // 1. Rotação suave na direção do WASD / joystick (passiva Desvio Ágil gira +28% mais rápido!)
   const inputMag = Math.hypot(inputDir.x, inputDir.y);
+  const turnSpeedRad =
+    GAME_CONFIG.TURN_SPEED_RAD_S * (isAgileTrait ? GAME_CONFIG.TRAIT_AGILE_TURN_MULTIPLIER : 1);
   if (inputMag > 0.15) {
     const desiredAngle = Math.atan2(inputDir.y, inputDir.x);
     const delta = shortestAngleDelta(runner.headingAngle, desiredAngle);
-    const maxTurn = GAME_CONFIG.TURN_SPEED_RAD_S * dt;
+    const maxTurn = turnSpeedRad * dt;
     if (Math.abs(delta) <= maxTurn) {
       runner.headingAngle = desiredAngle;
     } else {
@@ -223,18 +237,25 @@ export function stepRunnerPhysics(
   // 3. Desaceleração exponencial (ou sprint explosivo durante o dash)
   let moveSpeedMps: number;
   if (isDashing) {
-    moveSpeedMps = GAME_CONFIG.DASH_SPEED_MPS;
+    moveSpeedMps = isGreenEclipse
+      ? GAME_CONFIG.GREEN_ECLIPSE_DASH_SPEED_MPS
+      : GAME_CONFIG.DASH_SPEED_MPS;
     if (runner.dashTimerSec <= 0) {
       // Ao encerrar o dash, retorna suavemente ao ritmo em que estava antes do poder
       runner.speedMps = runner.preDashSpeedMps;
     }
   } else {
-    let dragRate = GAME_CONFIG.DRAG_RATE;
+    let dragRate = GAME_CONFIG.DRAG_RATE * (athlete?.dragMultiplier ?? 1);
     if (runner.isOffRoad) {
       dragRate *= GAME_CONFIG.OFFROAD_DRAG_MULTIPLIER;
     }
     if (runner.inPuddle) {
-      dragRate *= GAME_CONFIG.PUDDLE_DRAG_MULTIPLIER;
+      const puddleMult = isAgileTrait
+        ? 1 +
+          (GAME_CONFIG.PUDDLE_DRAG_MULTIPLIER - 1) *
+            (1 - GAME_CONFIG.TRAIT_AGILE_PUDDLE_DRAG_REDUCTION)
+        : GAME_CONFIG.PUDDLE_DRAG_MULTIPLIER;
+      dragRate *= puddleMult;
     }
 
     runner.speedMps *= Math.exp(-dragRate * dt);
@@ -272,7 +293,10 @@ export function stepRunnerPhysics(
         runner.y += ny * (overlap + 2);
 
         if (runner.coneHitCooldown <= 0) {
-          runner.speedMps *= GAME_CONFIG.CONE_SPEED_RETENTION;
+          const retention = isTurboTrait
+            ? GAME_CONFIG.TRAIT_TURBO_CONE_RETENTION
+            : GAME_CONFIG.CONE_SPEED_RETENTION;
+          runner.speedMps *= retention;
           runner.coneHitCooldown = GAME_CONFIG.CONE_HIT_COOLDOWN_S;
           runner.coneHits += 1;
           obs.hit = true;

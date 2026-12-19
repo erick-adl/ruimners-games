@@ -1,6 +1,7 @@
 import type { Athlete } from '../data/athletes';
 import { GAME_CONFIG } from './config';
 import { GameInput } from './input';
+import { evaluateDynamicPaceEvent } from './paceDynamics';
 import {
   computeRaceGrade,
   createInitialPaceMeterState,
@@ -25,6 +26,7 @@ import type {
   FloatingCallout,
   GamePhase,
   HudSnapshot,
+  PaceEventKind,
   PaceMeterState,
   Particle,
   RaceStats,
@@ -73,6 +75,9 @@ export class GameEngine {
   private maxProgressReached = 0;
   private currentRunnerS = 0;
   private currentStreet = 'R. Paraná';
+  private effectiveTargetPaceSec = 311;
+  private activePaceEventLabel: string | null = null;
+  private activePaceEventKind: PaceEventKind | null = null;
 
   private viewportWidth = 0;
   private viewportHeight = 0;
@@ -117,6 +122,9 @@ export class GameEngine {
     this.maxProgressReached = 0;
     this.currentRunnerS = 0;
     this.currentStreet = this.track.points[this.track.startIndex].streetLabel;
+    this.effectiveTargetPaceSec = athlete.targetPaceSecPerKm;
+    this.activePaceEventLabel = null;
+    this.activePaceEventKind = null;
     this.phase = 'ready';
     this.cameraX = this.runner.x;
     this.cameraY = this.runner.y - 40;
@@ -162,7 +170,7 @@ export class GameEngine {
     soundManager.unlock();
     if (this.phase === 'ready') {
       this.phase = 'running';
-      applyStrideImpulse(this.runner);
+      applyStrideImpulse(this.runner, this.athlete);
       this.spawnStrideBurst();
       this.addCallout(this.runner.x, this.runner.y - 34, 'VAI!', '#22c55e');
       this.emitHudSnapshot();
@@ -171,7 +179,7 @@ export class GameEngine {
 
     if (this.phase !== 'running') return;
 
-    applyStrideImpulse(this.runner);
+    applyStrideImpulse(this.runner, this.athlete);
     this.spawnStrideBurst();
   }
 
@@ -259,11 +267,27 @@ export class GameEngine {
 
   private updateRunning(dt: number): void {
     const dir = this.input.getDirection();
-    const events = stepRunnerPhysics(this.runner, dir, dt, this.track);
+    const events = stepRunnerPhysics(this.runner, dir, dt, this.track, this.athlete);
     this.currentRunnerS = events.projection.s;
     this.currentStreet = events.projection.closestPoint.streetLabel;
 
-    // Atualizar fluxo de carros (ultrapassagem por trás + contra-mão decorativa + Trenó do Papai Noel no tema natal)
+    // Avaliar trechos dinâmicos de pace (Subidinha / Progressivo conforme dificuldade do atleta)
+    const paceEvent = evaluateDynamicPaceEvent(this.athlete.difficulty, events.projection.progress);
+    const prevEventLabel = this.activePaceEventLabel;
+    this.effectiveTargetPaceSec = this.athlete.targetPaceSecPerKm + paceEvent.deltaSec;
+    this.activePaceEventLabel = paceEvent.label;
+    this.activePaceEventKind = paceEvent.kind;
+
+    if (paceEvent.label && paceEvent.label !== prevEventLabel) {
+      this.addCallout(
+        this.runner.x,
+        this.runner.y - 48,
+        paceEvent.kind === 'hill' ? '⛰️ SUBIDINHA!' : '🔥 PROGRESSIVO!',
+        paceEvent.kind === 'hill' ? '#fbbf24' : '#f97316',
+      );
+    }
+
+    // Atualizar fluxo de carros (ultrapassagem por trás ajustada pela dificuldade + contra-mão + Trenó no natal)
     const trafficAudio = stepTraffic(
       this.traffic,
       this.runner,
@@ -272,6 +296,8 @@ export class GameEngine {
       this.paceMeter.elapsedRaceSec,
       dt,
       this.activeTheme,
+      Math.random,
+      this.athlete.difficulty,
     );
 
     // Efeitos sonoros de trânsito (sinos do trenó, buzinadinha de proximidade + passagem Doppler)
@@ -298,28 +324,39 @@ export class GameEngine {
       }
     }
 
-    // Som de passos sincronizado com o ciclo da passada e tipo de piso
+    const isGreenEclipseDash =
+      this.runner.dashTimerSec > 0 && this.athlete.dashVisual === 'green_eclipse';
+
+    // Som de passos sincronizado com o ciclo da passada e tipo de piso (silenciado dentro do carrinho verde!)
     const footstepIndex = Math.floor(this.runner.stridePhase / Math.PI);
     if (footstepIndex > this.lastFootstepIndex && this.runner.speedMps > 0.6) {
       this.lastFootstepIndex = footstepIndex;
-      const surface: FootstepSurface = this.runner.inPuddle
-        ? 'puddle'
-        : this.runner.isOffRoad
-          ? 'offroad'
-          : 'road';
-      const foot = footstepIndex % 2 === 0 ? 'left' : 'right';
-      soundManager.playFootstep(surface, foot);
+      if (!isGreenEclipseDash) {
+        const surface: FootstepSurface = this.runner.inPuddle
+          ? 'puddle'
+          : this.runner.isOffRoad
+            ? 'offroad'
+            : 'road';
+        const foot = footstepIndex % 2 === 0 ? 'left' : 'right';
+        soundManager.playFootstep(surface, foot);
+      }
     }
 
     if (events.projection.progress > this.maxProgressReached) {
       this.maxProgressReached = events.projection.progress;
     }
 
-    // Feedback ao coletar o power-up Raio RUIMNERS!
+    // Feedback ao coletar o power-up Raio RUIMNERS! (No Padre Walker ativa o carrinho verde + NITRO!)
     if (events.collectedBolt) {
-      soundManager.playPowerupDash();
-      this.spawnDashBurst(this.runner.x, this.runner.y);
-      this.addCallout(this.runner.x, this.runner.y - 44, '⚡ TURBO RUIMNERS!', '#c8ff00');
+      if (this.athlete.dashVisual === 'green_eclipse') {
+        soundManager.playNitroEngineDash();
+        this.spawnNitroBurst(this.runner.x, this.runner.y);
+        this.addCallout(this.runner.x, this.runner.y - 46, '🏎️ MODO NITRO!', '#4ade80');
+      } else {
+        soundManager.playPowerupDash();
+        this.spawnDashBurst(this.runner.x, this.runner.y);
+        this.addCallout(this.runner.x, this.runner.y - 44, '⚡ TURBO RUIMNERS!', '#c8ff00');
+      }
     }
 
     const isDashing = this.runner.dashTimerSec > 0;
@@ -327,7 +364,11 @@ export class GameEngine {
       this.dashTrailTimer += dt;
       if (this.dashTrailTimer >= 0.03) {
         this.dashTrailTimer = 0;
-        this.spawnDashTrail(this.runner.x, this.runner.y, this.runner.headingAngle);
+        if (this.athlete.dashVisual === 'green_eclipse') {
+          this.spawnNitroTrail(this.runner.x, this.runner.y, this.runner.headingAngle);
+        } else {
+          this.spawnDashTrail(this.runner.x, this.runner.y, this.runner.headingAngle);
+        }
       }
     }
 
@@ -385,6 +426,7 @@ export class GameEngine {
       this.athlete,
       dt,
       isDashing,
+      this.effectiveTargetPaceSec,
     );
 
     if (this.paceMeter.zone === 'too_fast') {
@@ -492,7 +534,10 @@ export class GameEngine {
       phase: this.phase,
       currentPaceSec: this.paceMeter.currentPaceSec,
       targetPaceSec: this.athlete.targetPaceSecPerKm,
+      effectiveTargetPaceSec: this.effectiveTargetPaceSec,
       paceToleranceSec: this.athlete.paceToleranceSec,
+      impulseMultiplier: this.athlete.impulseMultiplier,
+      dragMultiplier: this.athlete.dragMultiplier,
       zone: this.paceMeter.zone,
       health: this.paceMeter.health,
       distanceKm,
@@ -504,6 +549,9 @@ export class GameEngine {
       currentStreet: this.currentStreet,
       warmupRemainingSec,
       dashActive: this.runner.dashTimerSec > 0,
+      dashVisual: this.athlete.dashVisual,
+      paceEventLabel: this.activePaceEventLabel,
+      paceEventKind: this.activePaceEventKind,
     });
   }
 
@@ -692,6 +740,44 @@ export class GameEngine {
         maxLife: 0.34,
         size: 2.5 + Math.random() * 2.4,
         color: i === 0 ? '#f7fee7' : '#c8ff00',
+      });
+    }
+  }
+
+  private spawnNitroBurst(x: number, y: number): void {
+    const colors = ['#4ade80', '#38bdf8', '#f0f9ff', '#22c55e'];
+    for (let i = 0; i < 18; i++) {
+      const angle = (Math.PI * 2 * i) / 18 + (Math.random() - 0.5) * 0.2;
+      const spd = 80 + Math.random() * 120;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        life: 0.48,
+        maxLife: 0.48,
+        size: 3 + Math.random() * 2.8,
+        color: colors[i % colors.length],
+      });
+    }
+  }
+
+  private spawnNitroTrail(x: number, y: number, headingAngle: number): void {
+    const backAngle = headingAngle + Math.PI;
+    const colors = ['#38bdf8', '#7dd3fc', '#f0f9ff', '#4ade80'];
+    for (let i = 0; i < 4; i++) {
+      const exhaustSide = i % 2 === 0 ? -7.5 : 7.5;
+      const spread = (Math.random() - 0.5) * 0.38;
+      const spd = 65 + Math.random() * 85;
+      this.particles.push({
+        x: x + Math.cos(backAngle) * 38 + Math.cos(headingAngle + Math.PI / 2) * exhaustSide,
+        y: y + Math.sin(backAngle) * 38 + Math.sin(headingAngle + Math.PI / 2) * exhaustSide,
+        vx: Math.cos(backAngle + spread) * spd,
+        vy: Math.sin(backAngle + spread) * spd,
+        life: 0.36,
+        maxLife: 0.36,
+        size: 2.6 + Math.random() * 2.6,
+        color: colors[i % colors.length],
       });
     }
   }

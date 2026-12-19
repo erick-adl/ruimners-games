@@ -532,6 +532,72 @@ export class SoundManager {
   }
 
   /**
+   * Som exclusivo do #16 Padre Walker ao entrar no carrinho verde (Eclipse):
+   * ronco de motor esportivo acelerando com troca de marcha (1ª -> 2ª) + assobio de turbina/NOS!
+   */
+  public playNitroEngineDash(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || ctx.state !== 'running') return;
+
+    const now = ctx.currentTime;
+
+    // 1. Ronco encorpado de motor esportivo acelerando com troca de marcha em 0.72s
+    for (const mult of [1, 1.5]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(88 * mult, now);
+      osc.frequency.exponentialRampToValueAtTime(245 * mult, now + 0.68);
+      // Troca de marcha (leve queda de RPM seguida de segunda puxada forte!)
+      osc.frequency.setValueAtTime(165 * mult, now + 0.74);
+      osc.frequency.exponentialRampToValueAtTime(325 * mult, now + 1.55);
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(420, now);
+      filter.frequency.exponentialRampToValueAtTime(1550, now + 0.68);
+      filter.frequency.setValueAtTime(860, now + 0.74);
+      filter.frequency.exponentialRampToValueAtTime(1750, now + 1.45);
+      filter.frequency.exponentialRampToValueAtTime(620, now + 1.72);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(mult === 1 ? 0.16 : 0.08, now + 0.06);
+      gain.gain.setValueAtTime(mult === 1 ? 0.14 : 0.07, now + 1.35);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.75);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 1.78);
+    }
+
+    // 2. Assobio de turbina / válvula blow-off na arrancada e na troca de marcha
+    for (const burstStart of [now, now + 0.72]) {
+      const noise = this.createNoiseSource(ctx);
+      if (!noise) break;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1550, burstStart);
+      filter.frequency.exponentialRampToValueAtTime(4600, burstStart + 0.36);
+      filter.Q.value = 3.2;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, burstStart);
+      gain.gain.linearRampToValueAtTime(0.13, burstStart + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.001, burstStart + 0.44);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+      noise.start(burstStart);
+      noise.stop(burstStart + 0.46);
+    }
+  }
+
+  /**
    * Fanfarra curta de chegada concluída.
    */
   public playFinishFanfare(): void {

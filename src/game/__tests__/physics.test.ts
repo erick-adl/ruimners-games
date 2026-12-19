@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ATHLETES } from '../../data/athletes';
 import { GAME_CONFIG } from '../config';
 import {
   applyStrideImpulse,
@@ -180,5 +181,52 @@ describe('physics', () => {
 
     expect(events.hitCone).toBe(false);
     expect(runner.coneHits).toBe(0);
+  });
+
+  it('aplica passiva Turbo Estendido (dash mais longo) e Desvio Ágil (giro mais rápido)', () => {
+    const turboAthlete = ATHLETES.find((a) => a.traitId === 'turbo_boost')!;
+    const agileAthlete = ATHLETES.find((a) => a.traitId === 'agile_stride')!;
+    const normalAthlete = ATHLETES.find((a) => a.traitId === 'marathon_engine')!;
+
+    // 1. Turbo Estendido gera dash mais longo ao coletar Raio RUIMNERS
+    const trackTurbo = createOrlaTrack();
+    const runnerTurbo = createInitialRunnerState(trackTurbo);
+    runnerTurbo.x = trackTurbo.powerups[0].x;
+    runnerTurbo.y = trackTurbo.powerups[0].y;
+    stepRunnerPhysics(runnerTurbo, { x: 0, y: 0 }, 0.01, trackTurbo, turboAthlete);
+
+    const trackNormal = createOrlaTrack();
+    const runnerNormal = createInitialRunnerState(trackNormal);
+    runnerNormal.x = trackNormal.powerups[0].x;
+    runnerNormal.y = trackNormal.powerups[0].y;
+    stepRunnerPhysics(runnerNormal, { x: 0, y: 0 }, 0.01, trackNormal, normalAthlete);
+
+    expect(runnerTurbo.dashTimerSec).toBeGreaterThan(runnerNormal.dashTimerSec);
+
+    // 2. Desvio Ágil gira mais rápido para a direita do que outro perfil
+    const t1 = createOrlaTrack();
+    t1.obstacles = [];
+    const rAgile = createInitialRunnerState(t1);
+    const rBase = createInitialRunnerState(t1);
+    const startAngle = rAgile.headingAngle;
+
+    stepRunnerPhysics(rAgile, { x: 1, y: 0 }, 0.05, t1, agileAthlete);
+    stepRunnerPhysics(rBase, { x: 1, y: 0 }, 0.05, t1, normalAthlete);
+
+    expect(Math.abs(rAgile.headingAngle - startAngle)).toBeGreaterThan(
+      Math.abs(rBase.headingAngle - startAngle),
+    );
+
+    // 3. Padre Walker (#16) ganha transformação estendida de 2.0s no carrinho verde Eclipse
+    const padreWalker = ATHLETES.find((a) => a.id === 'atleta-16')!;
+    const trackPadre = createOrlaTrack();
+    const runnerPadre = createInitialRunnerState(trackPadre);
+    runnerPadre.x = trackPadre.powerups[0].x;
+    runnerPadre.y = trackPadre.powerups[0].y;
+    stepRunnerPhysics(runnerPadre, { x: 0, y: 0 }, 0.01, trackPadre, padreWalker);
+
+    expect(padreWalker.isSpecial).toBe(true);
+    expect(runnerPadre.dashTimerSec).toBeCloseTo(GAME_CONFIG.GREEN_ECLIPSE_DASH_DURATION_SEC - 0.01, 2);
+    expect(runnerPadre.dashTimerSec).toBeGreaterThan(runnerTurbo.dashTimerSec);
   });
 });

@@ -146,11 +146,16 @@ export interface RaceStats {
   gameOverReason?: GameOverReason;
 }
 
+export type PaceEventKind = 'hill' | 'surge';
+
 export interface HudSnapshot {
   phase: GamePhase;
   currentPaceSec: number | null;
   targetPaceSec: number;
+  effectiveTargetPaceSec: number;
   paceToleranceSec: number;
+  impulseMultiplier: number;
+  dragMultiplier: number;
   zone: PaceZone;
   health: number;
   distanceKm: number;
@@ -162,4 +167,7 @@ export interface HudSnapshot {
   currentStreet: string;
   warmupRemainingSec: number;
   dashActive: boolean;
+  dashVisual?: 'electric' | 'green_eclipse';
+  paceEventLabel: string | null;
+  paceEventKind: PaceEventKind | null;
 }

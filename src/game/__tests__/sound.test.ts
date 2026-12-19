@@ -29,6 +29,7 @@ describe('SoundManager', () => {
       sound.playCarHorn();
       sound.playSantaSleighChime();
       sound.playPowerupDash();
+      sound.playNitroEngineDash();
       sound.playConeHit();
       sound.playFinishFanfare();
       sound.playGameOverSound();

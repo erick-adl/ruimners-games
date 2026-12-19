@@ -64,6 +64,7 @@ export function evaluatePaceZone(
  * Atualiza a barra de ritmo/fôlego e detecta condição de Game Over.
  * Durante o dash do Raio RUIMNERS (`dashActive = true`), o corredor fica protegido
  * contra qualquer dreno e recupera fôlego como se estivesse na zona ideal.
+ * Também respeita o `effectiveTargetPaceSec` (Subida/Progressivo) e a passiva `marathon_engine`.
  */
 export function stepPaceMeter(
   meter: PaceMeterState,
@@ -71,8 +72,11 @@ export function stepPaceMeter(
   athlete: Athlete,
   dt: number,
   dashActive = false,
+  effectiveTargetPaceSec?: number,
 ): boolean {
   if (dt <= 0) return false;
+
+  const targetPaceSec = effectiveTargetPaceSec ?? athlete.targetPaceSecPerKm;
 
   meter.elapsedRaceSec += dt;
   const currentPaceSec = speedToPaceSec(smoothedSpeedMps);
@@ -96,7 +100,7 @@ export function stepPaceMeter(
 
   const { zone, deltaSec, excessSec } = evaluatePaceZone(
     currentPaceSec,
-    athlete.targetPaceSecPerKm,
+    targetPaceSec,
     athlete.paceToleranceSec,
     inWarmup,
   );
@@ -108,7 +112,7 @@ export function stepPaceMeter(
     // Durante o aquecimento, se já entrou na faixa, conta como tempo ideal
     if (
       currentPaceSec !== null &&
-      Math.abs(currentPaceSec - athlete.targetPaceSecPerKm) <= athlete.paceToleranceSec
+      Math.abs(currentPaceSec - targetPaceSec) <= athlete.paceToleranceSec
     ) {
       meter.timeInIdealSec += dt;
       meter.timeEvaluatedSec += dt;
@@ -127,12 +131,15 @@ export function stepPaceMeter(
     return false;
   }
 
-  // Fora da zona ideal: dreno progressivo suave na borda, acelerando conforme o desvio aumenta
+  // Fora da zona ideal: dreno progressivo suave na borda (passiva Motor de Maratona reduz 18%!)
   const severity = Math.min(1, excessSec / GAME_CONFIG.DRAIN_SCALE_PACE_SEC);
   const curvedSeverity = Math.pow(severity, 1.35);
+  const traitDrainMult =
+    athlete.traitId === 'marathon_engine' ? GAME_CONFIG.TRAIT_MARATHON_DRAIN_MULTIPLIER : 1;
   const drainRate =
-    GAME_CONFIG.BASE_DRAIN_PER_SEC +
-    curvedSeverity * (GAME_CONFIG.MAX_DRAIN_PER_SEC - GAME_CONFIG.BASE_DRAIN_PER_SEC);
+    (GAME_CONFIG.BASE_DRAIN_PER_SEC +
+      curvedSeverity * (GAME_CONFIG.MAX_DRAIN_PER_SEC - GAME_CONFIG.BASE_DRAIN_PER_SEC)) *
+    traitDrainMult;
 
   meter.health = Math.max(0, meter.health - drainRate * dt);
 

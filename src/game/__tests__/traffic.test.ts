@@ -266,4 +266,43 @@ describe('traffic', () => {
     expect(nextOvertaking).toBeDefined();
     expect(nextOvertaking!.vehicleType).toBe('car');
   });
+
+  it('encurta o intervalo entre carros no nível Difícil em relação ao Fácil (Horário de Pico)', () => {
+    const track = createAlphavilleTrack();
+    const pt = sampleTrackAtS(track.points, 2500);
+    const runner = createInitialRunnerState(track);
+    runner.x = pt.x;
+    runner.y = pt.y;
+    const proj = projectPointToTrack(track, runner.x, runner.y);
+
+    const easyState = createInitialTrafficState(() => 0.5);
+    easyState.nextOvertakeTimerSec = 0;
+    stepTraffic(
+      easyState,
+      runner,
+      proj,
+      track,
+      GAME_CONFIG.WARMUP_GRACE_SECONDS + 3,
+      0.05,
+      'default',
+      () => 0.5,
+      'Fácil',
+    );
+
+    const hardState = createInitialTrafficState(() => 0.5);
+    hardState.nextOvertakeTimerSec = 0;
+    stepTraffic(
+      hardState,
+      runner,
+      proj,
+      track,
+      GAME_CONFIG.WARMUP_GRACE_SECONDS + 3,
+      0.05,
+      'default',
+      () => 0.5,
+      'Difícil',
+    );
+
+    expect(hardState.nextOvertakeTimerSec).toBeLessThan(easyState.nextOvertakeTimerSec);
+  });
 });

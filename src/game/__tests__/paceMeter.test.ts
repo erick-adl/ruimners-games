@@ -110,8 +110,23 @@ describe('paceMeter', () => {
     expect(meter.health).toBeGreaterThan(60);
   });
 
-  it('valida que todos os 14 atletas reais têm retrato, IDs únicos, pace jogável e RPs do Strava', () => {
-    expect(ATHLETES).toHaveLength(14);
+  it('aplica a passiva Motor de Maratona reduzindo o dreno de fôlego fora da faixa verde', () => {
+    const marathoner = ATHLETES.find((a) => a.traitId === 'marathon_engine')!;
+    const nonMarathoner = { ...marathoner, traitId: 'agile_stride' as const };
+
+    const m1 = createInitialPaceMeterState();
+    const m2 = createInitialPaceMeterState();
+    m1.elapsedRaceSec = GAME_CONFIG.WARMUP_GRACE_SECONDS + 2;
+    m2.elapsedRaceSec = GAME_CONFIG.WARMUP_GRACE_SECONDS + 2;
+
+    stepPaceMeter(m1, 0, marathoner, 1.0);
+    stepPaceMeter(m2, 0, nonMarathoner, 1.0);
+
+    expect(m1.health).toBeGreaterThan(m2.health);
+  });
+
+  it('valida que todos os 16 atletas reais têm retrato, IDs únicos, passiva, pace jogável e RPs do Strava', () => {
+    expect(ATHLETES).toHaveLength(16);
     const ids = new Set<string>();
     const numbers = new Set<string>();
     for (const athlete of ATHLETES) {
@@ -119,11 +134,18 @@ describe('paceMeter', () => {
       expect(numbers.has(athlete.number)).toBe(false);
       ids.add(athlete.id);
       numbers.add(athlete.number);
+      expect(athlete.traitId).toBeTruthy();
+      expect(athlete.impulseMultiplier).toBeGreaterThan(0.8);
+      expect(athlete.dragMultiplier).toBeGreaterThan(0.8);
       expect(athlete.portraitUrl).toBeTruthy();
       expect(athlete.stravaHighlights.length).toBeGreaterThanOrEqual(3);
       const targetSpeed = paceSecToSpeedMps(athlete.targetPaceSecPerKm);
       expect(targetSpeed).toBeGreaterThan(GAME_CONFIG.MIN_DISPLAY_SPEED_MPS);
       expect(targetSpeed).toBeLessThan(GAME_CONFIG.MAX_SPEED_MPS);
     }
+
+    const padreWalker = ATHLETES.find((a) => a.id === 'atleta-16');
+    expect(padreWalker?.name).toBe('Padre Walker');
+    expect(padreWalker?.dashVisual).toBe('green_eclipse');
   });
 });

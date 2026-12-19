@@ -34,6 +34,11 @@ export const GAME_CONFIG = {
   // Fluxo de trânsito (ultrapassagem por trás + contra-mão decorativa na pista esquerda)
   TRAFFIC_SPAWN_MIN_SEC: 4.5,
   TRAFFIC_SPAWN_MAX_SEC: 8.2,
+  TRAFFIC_INTERVAL_BY_DIFFICULTY: {
+    Fácil: { minSec: 4.8, maxSec: 8.4 },
+    Médio: { minSec: 3.9, maxSec: 6.9 },
+    Difícil: { minSec: 3.0, maxSec: 5.6 },
+  },
   TRAFFIC_SPAWN_BEHIND_PX: 680,   // Surge ~680px atrás do corredor (~2s de alerta com faróis)
   TRAFFIC_MIN_SPEED_MPS: 4.9,
   TRAFFIC_OVERTAKE_BONUS_MPS: 1.55,
@@ -45,6 +50,19 @@ export const GAME_CONFIG = {
   BOLT_PICKUP_RADIUS_PX: 26,      // Raio generoso para coletar facilmente na corrida
   DASH_DURATION_SEC: 0.85,        // Duração do sprint elétrico
   DASH_SPEED_MPS: 9.5,            // Velocidade explosiva durante o dash (~40m de percurso)
+  GREEN_ECLIPSE_DASH_DURATION_SEC: 2.0, // Padre Walker: 2s curtindo o carrinho verde na pista!
+  GREEN_ECLIPSE_DASH_SPEED_MPS: 8.4,    // Velocidade ágil e gostosa de manobrar nas curvas
+
+  // Escala global real da barra de pace no HUD (esquerda = devagar, direita = rápido)
+  PACE_GAUGE_SLOWEST_SEC: 510,    // 8:30 /km -> 0% da barra
+  PACE_GAUGE_FASTEST_SEC: 180,    // 3:00 /km -> 100% da barra
+
+  // Passivas especiais por perfil de atleta
+  TRAIT_MARATHON_DRAIN_MULTIPLIER: 0.82,      // Motor de Maratona: -18% dreno de fôlego
+  TRAIT_TURBO_DASH_BONUS_SEC: 0.25,           // Turbo Estendido: +0.25s no Raio RUIMNERS
+  TRAIT_TURBO_CONE_RETENTION: 0.72,           // Turbo Estendido: recupera melhor após cone
+  TRAIT_AGILE_TURN_MULTIPLIER: 1.28,          // Desvio Ágil: +28% velocidade de giro
+  TRAIT_AGILE_PUDDLE_DRAG_REDUCTION: 0.35,    // Desvio Ágil: -35% arrasto extra em poça
 
   // Ritmo / Fôlego / Game Over
   WARMUP_GRACE_SECONDS: 5.0,      // Tempo inicial para embalar sem perder fôlego

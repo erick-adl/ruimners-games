@@ -1,4 +1,5 @@
-import type { Athlete } from '../data/athletes';
+import { ATHLETE_TRAITS, type Athlete } from '../data/athletes';
+import { computePaceGaugeGeometry } from '../game/paceDynamics';
 import { computeIdealTapIntervalSec, formatClock, formatPace } from '../game/physics';
 import { soundManager } from '../game/sound';
 import type { HudSnapshot, RaceStats } from '../game/types';
@@ -44,6 +45,7 @@ export class GameUI {
   private selectPortraitStack = getEl<HTMLElement>('select-portrait-stack');
   private selectBadgeNumber = getEl<HTMLElement>('select-badge-number');
   private selectBadgeDiff = getEl<HTMLElement>('select-badge-diff');
+  private selectBadgeSpecial = getEl<HTMLElement>('select-badge-special');
   private athleteDots = getEl<HTMLElement>('athlete-dots');
   private athleteFlipCard = getEl<HTMLElement>('athlete-flip-card');
   private athleteDetails = getEl<HTMLElement>('athlete-details');
@@ -56,6 +58,7 @@ export class GameUI {
   private selectAthletePace = getEl<HTMLElement>('select-athlete-pace');
   private selectAthleteTolerance = getEl<HTMLElement>('select-athlete-tolerance');
   private selectAthleteDifficulty = getEl<HTMLElement>('select-athlete-difficulty');
+  private selectAthleteTrait = getEl<HTMLElement>('select-athlete-trait');
   private selectAthleteDesc = getEl<HTMLElement>('select-athlete-desc');
   private selectAthletePrs = getEl<HTMLElement>('select-athlete-prs');
   private btnStartRace = getEl<HTMLButtonElement>('btn-start-race');
@@ -67,7 +70,10 @@ export class GameUI {
   private hudPaceValue = getEl<HTMLElement>('hud-pace-value');
   private hudPaceTarget = getEl<HTMLElement>('hud-pace-target');
   private hudCadenceDot = getEl<HTMLElement>('hud-cadence-dot');
+  private hudPaceGauge = getEl<HTMLElement>('hud-pace-gauge');
+  private hudPaceIdealBand = getEl<HTMLElement>('hud-pace-ideal-band');
   private hudPaceNeedle = getEl<HTMLElement>('hud-pace-needle');
+  private hudPaceEvent = getEl<HTMLElement>('hud-pace-event');
   private hudZoneStatus = getEl<HTMLElement>('hud-zone-status');
   private hudHealthPct = getEl<HTMLElement>('hud-health-pct');
   private hudHealthFill = getEl<HTMLElement>('hud-health-fill');
@@ -118,7 +124,7 @@ export class GameUI {
   private selectedIndex: number;
   private callbacks: ScreenCallbacks;
   private touchControlsVisible: boolean;
-  private lastCadenceTargetPace: number | null = null;
+  private lastCadenceKey: string | null = null;
   private swipeStartX: number | null = null;
   private portraitSlides: HTMLElement[] = [];
   private lastFinishedStats: RaceStats | null = null;
@@ -217,31 +223,50 @@ export class GameUI {
     this.hudProgressFill.style.width = `${Math.round(snapshot.progress * 100)}%`;
 
     this.hudPaceValue.textContent = formatPace(snapshot.currentPaceSec);
-    this.hudPaceTarget.textContent = `${formatPace(snapshot.targetPaceSec)} /km`;
+    this.hudPaceTarget.textContent = `${formatPace(snapshot.effectiveTargetPaceSec)} /km`;
 
-    if (this.lastCadenceTargetPace !== snapshot.targetPaceSec) {
-      this.lastCadenceTargetPace = snapshot.targetPaceSec;
-      const intervalSec = computeIdealTapIntervalSec(snapshot.targetPaceSec);
+    const cadenceKey = `${snapshot.effectiveTargetPaceSec}:${snapshot.impulseMultiplier}:${snapshot.dragMultiplier}`;
+    if (this.lastCadenceKey !== cadenceKey) {
+      this.lastCadenceKey = cadenceKey;
+      const intervalSec = computeIdealTapIntervalSec(
+        snapshot.effectiveTargetPaceSec,
+        snapshot.impulseMultiplier,
+        snapshot.dragMultiplier,
+      );
       this.hudCadenceDot.style.setProperty('--cadence-interval', `${intervalSec.toFixed(3)}s`);
     }
     this.hudCadenceDot.classList.toggle('cadence-dot--paused', snapshot.phase === 'paused');
 
-    // Posição da agulha na barra de pace:
-    // centro (50%) = pace alvo exato; esquerda (0%) = devagar; direita (100%) = rápido demais
-    let needlePercent = 6;
-    if (snapshot.currentPaceSec !== null) {
-      // Faixa verde ocupa 20% centrais (40%..60%), então ±1 tolerância = ±10% da barra -> halfSpan = 5 * tolerância
-      const halfSpanSec = snapshot.paceToleranceSec * 5.0;
-      const normalized = (snapshot.targetPaceSec - snapshot.currentPaceSec) / halfSpanSec;
-      const clamped = Math.max(-1, Math.min(1, normalized));
-      needlePercent = 50 + clamped * 50;
-    }
-    this.hudPaceNeedle.style.left = `${needlePercent}%`;
+    // Escala global real da barra (8:30 /km na esquerda -> 3:00 /km na direita)
+    // com posição + largura dinâmicas da faixa verde e agulha sincronizadas!
+    const gauge = computePaceGaugeGeometry(
+      snapshot.effectiveTargetPaceSec,
+      snapshot.paceToleranceSec,
+      snapshot.currentPaceSec,
+    );
+    this.hudPaceGauge.style.setProperty('--green-start', `${gauge.greenLeftPct.toFixed(2)}%`);
+    this.hudPaceGauge.style.setProperty('--green-end', `${gauge.greenRightPct.toFixed(2)}%`);
+    this.hudPaceIdealBand.style.left = `${gauge.greenLeftPct.toFixed(2)}%`;
+    this.hudPaceIdealBand.style.width = `${gauge.greenWidthPct.toFixed(2)}%`;
+    this.hudPaceNeedle.style.left = `${gauge.needlePct.toFixed(2)}%`;
 
-    // Badge da zona (destaque neon especial durante o dash do Raio RUIMNERS!)
+    // Aviso dinâmico de trecho ("Subidinha" / "Progressivo") em atletas Médio/Difícil
+    if (snapshot.paceEventLabel && snapshot.paceEventKind) {
+      this.hudPaceEvent.textContent = snapshot.paceEventLabel;
+      this.hudPaceEvent.className = `pace-event-banner pace-event-banner--${snapshot.paceEventKind}`;
+    } else {
+      this.hudPaceEvent.className = 'pace-event-banner hidden';
+    }
+
+    // Badge da zona (destaque neon especial durante o dash — ou modo NITRO no Padre Walker!)
     if (snapshot.dashActive) {
-      this.hudZoneStatus.className = 'zone-pill zone-pill--dash';
-      this.hudZoneStatus.textContent = '⚡ TURBO!';
+      if (snapshot.dashVisual === 'green_eclipse') {
+        this.hudZoneStatus.className = 'zone-pill zone-pill--nitro';
+        this.hudZoneStatus.textContent = '🏎️ NITRO!';
+      } else {
+        this.hudZoneStatus.className = 'zone-pill zone-pill--dash';
+        this.hudZoneStatus.textContent = '⚡ TURBO!';
+      }
     } else {
       this.hudZoneStatus.className = `zone-pill zone-pill--${snapshot.zone}`;
       if (snapshot.zone === 'warmup') {
@@ -397,8 +422,11 @@ export class GameUI {
 
     this.selectCounter.textContent = `ATLETA ${this.selectedIndex + 1} / ${this.athletes.length}`;
 
-    // Borda e destaque sutis na cor da camisa do atleta
+    // Borda e destaque sutis na cor da camisa (ou moldura dourada lendária para personagens especiais!)
+    const isSpecial = Boolean(athlete.isSpecial);
     this.athletePortraitBox.style.setProperty('--athlete-color', athlete.jerseyColor);
+    this.athletePortraitBox.classList.toggle('athlete-portrait-box--special', isSpecial);
+    this.selectBadgeSpecial.classList.toggle('hidden', !isSpecial);
 
     // Apenas alterna a camada já decodificada no DOM (troca instantânea em 1 frame)
     this.portraitSlides.forEach((slide, idx) => {
@@ -406,7 +434,7 @@ export class GameUI {
     });
 
     this.selectBadgeNumber.textContent = `#${athlete.number}`;
-    this.selectBadgeNumber.style.borderColor = athlete.jerseyColor;
+    this.selectBadgeNumber.style.borderColor = isSpecial ? '#fbbf24' : athlete.jerseyColor;
     this.selectBadgeDiff.textContent = athlete.difficulty;
 
     this.selectAthleteName.textContent = athlete.name;
@@ -415,6 +443,13 @@ export class GameUI {
     this.selectAthletePace.textContent = `${formatPace(athlete.targetPaceSecPerKm)} /km`;
     this.selectAthleteTolerance.textContent = `±${athlete.paceToleranceSec}s`;
     this.selectAthleteDifficulty.textContent = athlete.difficulty;
+
+    const trait = ATHLETE_TRAITS[athlete.traitId];
+    this.selectAthleteTrait.innerHTML = `
+      <span class="athlete-trait-pill__title">${trait.icon} ${trait.label}</span>
+      <span class="athlete-trait-pill__desc">${trait.summary}</span>
+    `;
+
     this.selectAthleteDesc.textContent = athlete.description;
 
     this.selectAthletePrs.innerHTML = '';
@@ -436,7 +471,7 @@ export class GameUI {
     this.athletes.forEach((item, idx) => {
       const dot = document.createElement('button');
       dot.type = 'button';
-      dot.className = `carousel-dot${idx === this.selectedIndex ? ' carousel-dot--active' : ''}`;
+      dot.className = `carousel-dot${idx === this.selectedIndex ? ' carousel-dot--active' : ''}${item.isSpecial ? ' carousel-dot--special' : ''}`;
       dot.setAttribute('role', 'tab');
       dot.setAttribute('aria-selected', String(idx === this.selectedIndex));
       dot.setAttribute('aria-label', `Ver ${item.name}`);

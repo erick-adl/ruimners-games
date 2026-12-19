@@ -25,7 +25,7 @@ Comunique-se sempre em **Português do Brasil**, de forma clara e direta.
 ## Mapa de Arquitetura
 
 - `src/main.ts` — Bootstrap, aplicação do tema remoto (`loadThemeSettings`), `soundManager.installUnlockListeners()`, pré-carregamento + decodificação de imagens e conexão entre `GameUI`, `GameInput` e `GameEngine`.
-- `src/data/athletes.ts` — Cadastro dos **14 atletas reais** (`atleta-01` a `atleta-14`) com paces e RPs reais do Strava.
+- `src/data/athletes.ts` — Cadastro dos **16 atletas reais** (`atleta-01` a `atleta-16`, incluindo o especial `#16 Padre Walker` com `dashVisual: 'green_eclipse'`) com paces e RPs reais do Strava.
 - `src/game/config.ts` — Constantes centralizadas de física, obstáculos, trânsito, power-up dash e ritmo.
 - `src/game/types.ts` — Contratos de tipos (`RunnerState`, `PaceMeterState`, `TrackObstacle`, `TrackPowerup`, `TrafficCar`, `GameOverReason`, `HudSnapshot`, `RaceStats`).
 - `src/game/physics.ts` — Impulso de passada + arrasto exponencial, suavização EMA, colisões (cones, poças, OBB de carros estacionados) e mecânica do **Raio RUIMNERS** (`dashTimerSec`).
@@ -43,9 +43,10 @@ Comunique-se sempre em **Português do Brasil**, de forma clara e direta.
 
 ## Regras de Ouro & Lições Aprendidas (Não Quebrar!)
 
-### 1. Física & HUD de Pace
-- **Faixa verde = 20% da barra (`40%..60%`):** mantenha `halfSpanSec = snapshot.paceToleranceSec * 5.0` em `src/ui/screens.ts` para que as bordas da faixa verde coincidam exatamente com `±paceToleranceSec`.
-- **Raio RUIMNERS (todos os temas):** 2 raios na pista (`~34%` e `~68%`). Durante o dash (`0.85s`, `9.5 m/s`), manter `smoothedSpeedMps` congelado, `stepPaceMeter(..., true)` protegido contra `too_fast`, escudo contra obstáculos/trânsito e retorno suave a `preDashSpeedMps`.
+### 1. Física, Personalidade dos Atletas & HUD de Pace
+- **Barra de pace em escala global real (`8:30 /km` → `3:00 /km`):** calculada via `computePaceGaugeGeometry` em `src/game/paceDynamics.ts`. A posição e a largura da faixa verde refletem `effectiveTargetPaceSec ± paceToleranceSec` e deslizam suavemente durante eventos dinâmicos (`⛰️ Subidinha` / `🔥 Progressivo`).
+- **3 Passivas reais por atleta (`ATHLETE_TRAITS`):** `marathon_engine` (-18% dreno), `turbo_boost` (+0.25s dash + retenção 0.72 em cones) e `agile_stride` (+28% giro + -35% arrasto extra em poça), além de `impulseMultiplier` / `dragMultiplier` por perfil e trânsito escalado por dificuldade (`TRAFFIC_INTERVAL_BY_DIFFICULTY`).
+- **Raio RUIMNERS (todos os temas):** 2 raios na pista (`~34%` e `~68%`). Durante o dash (`0.85s` base / `1.10s` com `turbo_boost`, `9.5 m/s`), manter `smoothedSpeedMps` congelado, `stepPaceMeter(..., true)` protegido contra `too_fast`, escudo contra obstáculos/trânsito e retorno suave a `preDashSpeedMps`.
 
 ### 2. Cenário Alphaville & Assets
 - **Nunca espelhar texto dos wind-banners** (não usar `ctx.scale(-1, 1)` nas bandeiras da esquerda) para que `"RUIMNERS"` seja sempre legível.
