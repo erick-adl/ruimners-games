@@ -68,7 +68,7 @@ export function evaluateTop10Qualification(
     };
   }
 
-  const gap = Math.max(0.1, Number((elapsedRealSec - (cutoffSec ?? elapsedRealSec)).toFixed(1)));
+  const gap = Math.max(0.01, Number((elapsedRealSec - (cutoffSec ?? elapsedRealSec)).toFixed(2)));
   return {
     qualifies: false,
     provisionalRank: null,

@@ -25,7 +25,7 @@ Comunique-se sempre em **Português do Brasil**, de forma clara e direta.
 ## Mapa de Arquitetura
 
 - `src/main.ts` — Bootstrap, aplicação do tema remoto (`loadThemeSettings`), `soundManager.installUnlockListeners()`, pré-carregamento + decodificação de imagens e conexão entre `GameUI`, `GameInput` e `GameEngine`.
-- `src/data/athletes.ts` — Cadastro dos **16 atletas reais** (`atleta-01` a `atleta-16`, incluindo o especial `#16 Padre Walker` com `dashVisual: 'green_eclipse'`) com paces e RPs reais do Strava.
+- `src/data/athletes.ts` — Cadastro dos **18 atletas reais** (`atleta-01` a `atleta-18`, incluindo o especial `#16 Padre Walker` com `dashVisual: 'green_eclipse'`) com paces e RPs reais do Strava.
 - `src/game/config.ts` — Constantes centralizadas de física, obstáculos, trânsito, power-up dash e ritmo.
 - `src/game/types.ts` — Contratos de tipos (`RunnerState`, `PaceMeterState`, `TrackObstacle`, `TrackPowerup`, `TrafficCar`, `GameOverReason`, `HudSnapshot`, `RaceStats`).
 - `src/game/physics.ts` — Impulso de passada + arrasto exponencial, suavização EMA, colisões (cones, poças, OBB de carros estacionados) e mecânica do **Raio RUIMNERS** (`dashTimerSec`).

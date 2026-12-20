@@ -14,6 +14,8 @@ import atleta13Portrait from '../assets/images/atletas/atleta-13.jpeg';
 import atleta14Portrait from '../assets/images/atletas/atleta-14.jpeg';
 import atleta15Portrait from '../assets/images/atletas/atleta-15.jpeg';
 import atleta16Portrait from '../assets/images/atletas/atleta-16.jpeg';
+import atleta17Portrait from '../assets/images/atletas/atleta-17.jpeg';
+import atleta18Portrait from '../assets/images/atletas/atleta-18.jpeg';
 
 export type AthleteTraitId = 'marathon_engine' | 'turbo_boost' | 'agile_stride';
 
@@ -394,5 +396,45 @@ export const ATHLETES: Athlete[] = [
     description: 'Padre, maratonista, ultra 80K e crossfiteiro! No Raio RUIMNERS, ativa o modo Velozes & Abençoados no icônico carrinho verde!',
     stravaHighlights: ['21K 1:51:06', '42K 4:10:02', '80K 7:09:01'],
     portraitUrl: atleta16Portrait,
+  },
+  {
+    id: 'atleta-17',
+    number: '17',
+    name: 'Eduardo Tomaz',
+    nickname: 'Sub-3h33 Maratona',
+    targetPaceSecPerKm: 270, // 4:30 /km (Meia Maratona real em 1:34:56)
+    paceToleranceSec: 17,
+    difficulty: 'Médio',
+    traitId: 'marathon_engine',
+    impulseMultiplier: 1.0,
+    dragMultiplier: 1.0,
+    jerseyColor: '#1d4ed8',
+    accentColor: '#fbbf24',
+    shortsColor: '#18181b',
+    skinTone: '#dda074',
+    hairColor: '#18181b',
+    description: 'Três medalhas no peito e motor de sobra! Meia em 1:34 e Maratona em 3:32 — cadência forte e constante.',
+    stravaHighlights: ['21K 1:34:56', '30K 2:24:40', '42K 3:32:45'],
+    portraitUrl: atleta17Portrait,
+  },
+  {
+    id: 'atleta-18',
+    number: '18',
+    name: 'Ana Gabrieli',
+    nickname: 'Sub-30 nos 5K',
+    targetPaceSecPerKm: 359, // 5:59 /km (5K em 29:56)
+    paceToleranceSec: 21,
+    difficulty: 'Difícil',
+    traitId: 'agile_stride',
+    impulseMultiplier: 1.07,
+    dragMultiplier: 0.92,
+    jerseyColor: '#18181b',
+    accentColor: '#a3e635',
+    shortsColor: '#09090b',
+    skinTone: '#d8976a',
+    hairColor: '#2c1b12',
+    description: 'Sub-30 cravado nos 5K e energia lá em cima! Exige dedo calmo e bem controlado para segurar o pace 5:59.',
+    stravaHighlights: ['5K 29:56', '1K 5:02', '2 mi 17:36'],
+    portraitUrl: atleta18Portrait,
   },
 ];

@@ -3,6 +3,7 @@ import { computePaceGaugeGeometry } from '../game/paceDynamics';
 import { computeIdealTapIntervalSec, formatClock, formatPace } from '../game/physics';
 import { soundManager } from '../game/sound';
 import type { HudSnapshot, RaceStats } from '../game/types';
+import { trackLeaderboardSave } from '../services/analytics';
 import {
   evaluateTop10Qualification,
   getSavedPlayerName,
@@ -322,7 +323,7 @@ export class GameUI {
     this.finishAvgPace.textContent = `${formatPace(stats.averagePaceSec)} /km`;
     this.finishTargetPace.textContent = `${formatPace(stats.targetPaceSec)} /km`;
     this.finishIdealPct.textContent = `${stats.timeInIdealPercent}%`;
-    this.finishTime.textContent = formatClock(stats.elapsedRealSec, true);
+    this.finishTime.textContent = formatClock(stats.elapsedRealSec, 2);
     this.finishStrides.textContent = String(stats.strideCount);
     this.finishObstacles.textContent = `${stats.coneHits} / ${stats.puddleHits} / ${stats.carHits}`;
 
@@ -630,10 +631,10 @@ export class GameUI {
               : `🔥 Você entrou no Top 10 (posição provisória #${qual.provisionalRank})! Salve seu nome:`;
           this.finishSaveRow.classList.remove('hidden');
         } else {
-          const cutoffText = qual.cutoffSec !== null ? formatClock(qual.cutoffSec, true) : '--:--';
+          const cutoffText = qual.cutoffSec !== null ? formatClock(qual.cutoffSec, 2) : '--:--';
           this.finishSaveLabel.textContent = 'Fora do Top 10 nesta corrida';
           this.finishSaveRow.classList.add('hidden');
-          this.finishSaveFeedback.textContent = `Faltaram ${qual.gapSeconds.toFixed(1)}s para entrar no Top 10 (corte atual: ${cutoffText}). Bora tentar de novo!`;
+          this.finishSaveFeedback.textContent = `Faltaram ${qual.gapSeconds.toFixed(2)}s para entrar no Top 10 (corte atual: ${cutoffText}). Bora tentar de novo!`;
           this.finishSaveFeedback.className = 'save-score-feedback save-score-feedback--muted';
         }
       }
@@ -656,6 +657,11 @@ export class GameUI {
 
     try {
       const result = await leaderboardService.saveRun(rawName, this.lastFinishedStats);
+      trackLeaderboardSave(
+        this.lastFinishedStats.athleteId,
+        result.rankPosition,
+        this.lastFinishedStats.elapsedRealSec,
+      );
       this.scoreSavedForCurrentRun = true;
       this.finishPlayerName.disabled = true;
       this.btnSaveScore.textContent = 'Salvo ✔';
@@ -718,7 +724,7 @@ export class GameUI {
 
       const time = document.createElement('span');
       time.className = 'ranking-time';
-      time.textContent = formatClock(entry.elapsedRealSec, true);
+      time.textContent = formatClock(entry.elapsedRealSec, 2);
 
       const pace = document.createElement('span');
       pace.className = 'ranking-pace';

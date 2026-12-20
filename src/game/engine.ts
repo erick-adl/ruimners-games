@@ -1,4 +1,5 @@
 import type { Athlete } from '../data/athletes';
+import { trackBoltCollected } from '../services/analytics';
 import { GAME_CONFIG } from './config';
 import { GameInput } from './input';
 import { evaluateDynamicPaceEvent } from './paceDynamics';
@@ -348,6 +349,7 @@ export class GameEngine {
 
     // Feedback ao coletar o power-up Raio RUIMNERS! (No Padre Walker ativa o carrinho verde + NITRO!)
     if (events.collectedBolt) {
+      trackBoltCollected(this.athlete, this.activeTheme);
       if (this.athlete.dashVisual === 'green_eclipse') {
         soundManager.playNitroEngineDash();
         this.spawnNitroBurst(this.runner.x, this.runner.y);

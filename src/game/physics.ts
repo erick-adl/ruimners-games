@@ -60,16 +60,34 @@ export function formatPace(paceSecPerKm: number | null): string {
 }
 
 /**
- * Formata tempo de relógio em segundos para "mm:ss.d" ou "m:ss".
+ * Formata tempo de relógio em segundos para "m:ss", "m:ss.d" ou "m:ss.dd" (centésimos).
  */
-export function formatClock(totalSeconds: number, showTenths = false): string {
+export function formatClock(
+  totalSeconds: number,
+  fractionDigits: boolean | 0 | 1 | 2 = false,
+): string {
   const safe = Math.max(0, totalSeconds);
+  const digits = fractionDigits === true ? 1 : fractionDigits === false ? 0 : fractionDigits;
+
+  if (digits === 2) {
+    const totalHundredths = Math.round(safe * 100);
+    const mins = Math.floor(totalHundredths / 6000);
+    const secs = Math.floor((totalHundredths % 6000) / 100);
+    const hundredths = totalHundredths % 100;
+    return `${mins}:${secs.toString().padStart(2, '0')}.${hundredths.toString().padStart(2, '0')}`;
+  }
+
+  if (digits === 1) {
+    const totalTenths = Math.floor(safe * 10 + 1e-9);
+    const mins = Math.floor(totalTenths / 600);
+    const secs = Math.floor((totalTenths % 600) / 10);
+    const tenths = totalTenths % 10;
+    return `${mins}:${secs.toString().padStart(2, '0')}.${tenths}`;
+  }
+
   const mins = Math.floor(safe / 60);
   const secs = Math.floor(safe % 60);
-  const base = `${mins}:${secs.toString().padStart(2, '0')}`;
-  if (!showTenths) return base;
-  const tenths = Math.floor((safe - Math.floor(safe)) * 10);
-  return `${base}.${tenths}`;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
 /**

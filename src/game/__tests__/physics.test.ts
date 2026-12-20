@@ -23,6 +23,9 @@ describe('physics', () => {
     expect(formatPace(null)).toBe('--:--');
     expect(speedToPaceSec(0.2)).toBeNull();
     expect(formatClock(68.4, true)).toBe('1:08.4');
+    expect(formatClock(36.91, 2)).toBe('0:36.91');
+    expect(formatClock(36.95, 2)).toBe('0:36.95');
+    expect(formatClock(59.996, 2)).toBe('1:00.00');
   });
 
   it('mantém pace estável no centro de 5:40 /km ao clicar na cadência ideal seguindo a curva', () => {

@@ -7,6 +7,11 @@ import { GameEngine } from './game/engine';
 import { GameInput } from './game/input';
 import { soundManager } from './game/sound';
 import { getThemeDecorator, THEME_REGISTRY, type SeasonTheme } from './game/themes';
+import {
+  trackRaceFinish,
+  trackRaceGameOver,
+  trackRaceStart,
+} from './services/analytics';
 import { DEFAULT_THEME, loadThemeSettings } from './services/remoteConfig';
 import { GameUI } from './ui/screens';
 
@@ -37,6 +42,7 @@ function bootstrap(): void {
   soundManager.installUnlockListeners();
 
   let selectedAthlete: Athlete = ATHLETES[0];
+  let currentTheme: SeasonTheme = DEFAULT_THEME;
   let engine: GameEngine | null = null;
 
   const ui = new GameUI(ATHLETES, selectedAthlete, {
@@ -46,10 +52,12 @@ function bootstrap(): void {
     },
     onStartRace: () => {
       ui.showHud();
+      trackRaceStart(selectedAthlete, currentTheme, false);
       engine?.startRace(selectedAthlete);
     },
     onRetryRace: () => {
       ui.showHud();
+      trackRaceStart(selectedAthlete, currentTheme, true);
       engine?.startRace(selectedAthlete);
     },
     onReturnToMenu: () => {
@@ -73,8 +81,14 @@ function bootstrap(): void {
 
   engine = new GameEngine(canvas, input, selectedAthlete, {
     onHudUpdate: (snapshot) => ui.updateHud(snapshot),
-    onFinish: (stats) => ui.showFinishScreen(stats),
-    onGameOver: (stats) => ui.showGameOverScreen(stats),
+    onFinish: (stats) => {
+      trackRaceFinish(stats, selectedAthlete, currentTheme);
+      ui.showFinishScreen(stats);
+    },
+    onGameOver: (stats) => {
+      trackRaceGameOver(stats, selectedAthlete, currentTheme);
+      ui.showGameOverScreen(stats);
+    },
     onPauseChange: (paused) => ui.setPaused(paused),
   });
 
@@ -84,6 +98,7 @@ function bootstrap(): void {
 
   // Carrega tema remoto (Firestore config/theme ou ?theme=...) em paralelo ao pré-carregamento
   void loadThemeSettings().then(({ activeTheme }) => {
+    currentTheme = activeTheme;
     engine?.setTheme(activeTheme);
     const themeLandingUrl = applyLandingThemeVisuals(activeTheme);
     if (themeLandingUrl !== initialLandingUrl) {
