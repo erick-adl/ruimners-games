@@ -1,5 +1,6 @@
 import { GAME_CONFIG } from './config';
 import type {
+  TrackId,
   TrackObstacle,
   TrackPoint,
   TrackPowerup,
@@ -9,7 +10,7 @@ import type {
 } from './types';
 
 export interface SceneryProp {
-  kind: 'tree' | 'bush' | 'lamp' | 'house' | 'forest_canopy';
+  kind: 'tree' | 'bush' | 'lamp' | 'house' | 'forest_canopy' | 'bench' | 'bin';
   x: number;
   y: number;
   radius: number;
@@ -28,7 +29,10 @@ export interface TrackLandmark {
     | 'ruimners_gazebo'
     | 'protesters'
     | 'kiosk'
-    | 'crosswalk';
+    | 'crosswalk'
+    | 'bus_stop_parada79'
+    | 'public_restroom'
+    | 'playground';
   x: number;
   y: number;
   s: number;
@@ -37,18 +41,55 @@ export interface TrackLandmark {
   label?: string;
 }
 
+export interface ParcaoBoulder {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  rotation: number;
+  shade: string;
+}
+
+export interface ParcaoOuterCar {
+  x: number;
+  y: number;
+  rotation: number;
+  color: string;
+  halfWidth: number;
+  halfLength: number;
+}
+
+export interface ParcaoTrackDetails {
+  lakeCenter: Vec2;
+  lakePolygon: Vec2[];
+  lilyPads: Array<{ x: number; y: number; rx: number; ry: number; rot: number }>;
+  boulders: ParcaoBoulder[];
+  saibroPlaza: { x: number; y: number; width: number; height: number };
+  tunnelStartS: number;
+  tunnelEndS: number;
+  outerParkedCars: ParcaoOuterCar[];
+  directionArrowsS: number[];
+}
+
 export interface TrackData {
+  id: TrackId;
+  name: string;
+  isLoop: boolean;
+  totalLaps: number;
+  lapLengthPx: number;
   points: TrackPoint[];
   startIndex: number;
   finishIndex: number;
   totalLengthPx: number;
   roadHalfWidthPx: number;
+  maxLateralOffsetPx: number;
   obstacles: TrackObstacle[];
   powerups: TrackPowerup[];
   scenery: SceneryProp[];
   landmarks: TrackLandmark[];
   distanceMarkers: Array<{ label: string; s: number; point: TrackPoint }>;
   streetMarkings: Array<{ label: string; s: number; point: TrackPoint }>;
+  parcaoDetails?: ParcaoTrackDetails;
 }
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
@@ -214,11 +255,17 @@ export function createAlphavilleTrack(): TrackData {
   });
 
   return {
+    id: 'alphaville',
+    name: 'Alphaville Gravataí',
+    isLoop: false,
+    totalLaps: 1,
+    lapLengthPx: totalLengthPx,
     points,
     startIndex,
     finishIndex,
     totalLengthPx,
     roadHalfWidthPx,
+    maxLateralOffsetPx: GAME_CONFIG.MAX_LATERAL_OFFSET_PX,
     obstacles,
     powerups,
     scenery,
@@ -694,14 +741,44 @@ function generateScenery(
 }
 
 /**
+ * Normaliza uma distância `s` ao longo de uma pista fechada para o intervalo [0, lapLengthPx).
+ */
+export function wrapLoopS(s: number, lapLengthPx: number): number {
+  if (lapLengthPx <= 0) return 0;
+  return ((s % lapLengthPx) + lapLengthPx) % lapLengthPx;
+}
+
+/**
+ * Calcula a menor diferença assinada entre duas posições `s` em uma pista fechada,
+ * retornando valor em [-lapLengthPx/2, +lapLengthPx/2].
+ */
+export function shortestLoopDeltaS(fromS: number, toS: number, lapLengthPx: number): number {
+  if (lapLengthPx <= 0) return toS - fromS;
+  let delta = wrapLoopS(toS - fromS, lapLengthPx);
+  if (delta > lapLengthPx * 0.5) {
+    delta -= lapLengthPx;
+  }
+  return delta;
+}
+
+/**
+ * Amostra um ponto ao longo da pista respeitando wrap-around caso seja um circuito fechado.
+ */
+export function sampleTrackPoint(track: TrackData, rawS: number): TrackPoint {
+  const targetS = track.isLoop ? wrapLoopS(rawS, track.lapLengthPx) : rawS;
+  return sampleTrackAtS(track.points, targetS);
+}
+
+/**
  * Projeta a posição (x, y) do corredor sobre a linha central da pista.
  */
 export function projectPointToTrack(track: TrackData, x: number, y: number): TrackProjection {
-  const { points, totalLengthPx, roadHalfWidthPx } = track;
+  const { points, lapLengthPx, roadHalfWidthPx, isLoop } = track;
+  const searchCount = isLoop ? Math.max(1, points.length - 1) : points.length;
   let bestIdx = 0;
   let bestDistSq = Number.POSITIVE_INFINITY;
 
-  for (let i = 0; i < points.length; i++) {
+  for (let i = 0; i < searchCount; i++) {
     const dx = x - points[i].x;
     const dy = y - points[i].y;
     const distSq = dx * dx + dy * dy;
@@ -715,10 +792,11 @@ export function projectPointToTrack(track: TrackData, x: number, y: number): Tra
   const relX = x - base.x;
   const relY = y - base.y;
   const along = relX * base.tx + relY * base.ty;
-  const s = base.s + along;
+  const rawS = base.s + along;
+  const s = isLoop ? wrapLoopS(rawS, lapLengthPx) : rawS;
   const closestPoint = sampleTrackAtS(points, s);
   const lateralOffset = (x - closestPoint.x) * closestPoint.nx + (y - closestPoint.y) * closestPoint.ny;
-  const progress = Math.max(0, Math.min(1, s / totalLengthPx));
+  const progress = Math.max(0, Math.min(1, s / lapLengthPx));
   const isOffRoad = Math.abs(lateralOffset) > roadHalfWidthPx;
 
   return {

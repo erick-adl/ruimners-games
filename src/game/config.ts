@@ -31,6 +31,20 @@ export const GAME_CONFIG = {
   CAR_SPEED_RETENTION: 0.45,      // Esbarrar no carro estacionado derruba 55% da velocidade
   CAR_HIT_COOLDOWN_S: 0.5,        // Evita prender o corredor na lataria
 
+  // Pista Parcão de Gravataí (circuito oval na calçada estreita)
+  PARCAO_TOTAL_LAPS: 3,           // 3 voltas ovais = 1.00 km total (~333m por volta)
+  PARCAO_ROAD_HALF_WIDTH_PX: 74,  // Calçada mais estreita (148px total vs 264px de Alphaville)
+  PARCAO_MAX_LATERAL_OFFSET_PX: 124, // Impede cortar pelo lago e mantém margem realista
+  NPC_RUNNER_RADIUS_PX: 15,       // Raio de colisão de outros corredores na calçada
+  NPC_DOG_RADIUS_PX: 10,          // Raio de colisão do cachorro na guia
+  NPC_BUMP_SPEED_RETENTION: 0.68, // Esbarrão em corredor/pet derruba 32% do pace (sem Game Over)
+  NPC_HIT_COOLDOWN_S: 0.55,       // Evita travar ao esbarrar em pedestres
+  PARCAO_NPC_COUNT_BY_DIFFICULTY: {
+    Fácil: 7,
+    Médio: 8,
+    Difícil: 10,
+  },
+
   // Fluxo de trânsito (ultrapassagem por trás + contra-mão decorativa na pista esquerda)
   TRAFFIC_SPAWN_MIN_SEC: 4.5,
   TRAFFIC_SPAWN_MAX_SEC: 8.2,

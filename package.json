@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "deploy": "npm run build && firebase deploy --only firestore:rules,hosting"
+    "deploy": "npm run build && firebase deploy --only firestore:rules,hosting",
+    "deploy:preview": "npm run build && firebase hosting:channel:deploy preview --expires 30d"
   },
   "devDependencies": {
     "typescript": "^5.8.3",

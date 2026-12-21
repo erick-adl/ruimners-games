@@ -1,7 +1,7 @@
 import { logEvent } from 'firebase/analytics';
 import type { Athlete } from '../data/athletes';
 import type { SeasonTheme } from '../game/themes';
-import type { RaceStats } from '../game/types';
+import type { RaceStats, TrackId } from '../game/types';
 import { analyticsPromise } from './firebase';
 
 type AnalyticsParams = Record<string, string | number>;
@@ -21,8 +21,10 @@ export function buildRaceStartParams(
   athlete: Athlete,
   theme: SeasonTheme,
   isRetry: boolean,
+  trackId: TrackId = 'alphaville',
 ): AnalyticsParams {
   return {
+    track_id: trackId,
     athlete_id: athlete.id,
     athlete_name: athlete.name,
     difficulty: athlete.difficulty,
@@ -32,8 +34,13 @@ export function buildRaceStartParams(
   };
 }
 
-export function trackRaceStart(athlete: Athlete, theme: SeasonTheme, isRetry: boolean): void {
-  sendEvent('race_start', buildRaceStartParams(athlete, theme, isRetry));
+export function trackRaceStart(
+  athlete: Athlete,
+  theme: SeasonTheme,
+  isRetry: boolean,
+  trackId: TrackId = 'alphaville',
+): void {
+  sendEvent('race_start', buildRaceStartParams(athlete, theme, isRetry, trackId));
 }
 
 export function buildRaceFinishParams(
@@ -42,6 +49,7 @@ export function buildRaceFinishParams(
   theme: SeasonTheme,
 ): AnalyticsParams {
   return {
+    track_id: stats.trackId ?? 'alphaville',
     athlete_id: athlete.id,
     athlete_name: athlete.name,
     difficulty: athlete.difficulty,
@@ -52,6 +60,8 @@ export function buildRaceFinishParams(
     cone_hits: stats.coneHits,
     puddle_hits: stats.puddleHits,
     car_hits: stats.carHits,
+    pedestrian_hits: stats.pedestrianHits ?? 0,
+    dog_hits: stats.dogHits ?? 0,
   };
 }
 
@@ -65,6 +75,7 @@ export function buildRaceGameOverParams(
   theme: SeasonTheme,
 ): AnalyticsParams {
   return {
+    track_id: stats.trackId ?? 'alphaville',
     athlete_id: athlete.id,
     athlete_name: athlete.name,
     difficulty: athlete.difficulty,
@@ -79,8 +90,13 @@ export function trackRaceGameOver(stats: RaceStats, athlete: Athlete, theme: Sea
   sendEvent('race_game_over', buildRaceGameOverParams(stats, athlete, theme));
 }
 
-export function trackBoltCollected(athlete: Athlete, theme: SeasonTheme): void {
+export function trackBoltCollected(
+  athlete: Athlete,
+  theme: SeasonTheme,
+  trackId: TrackId = 'alphaville',
+): void {
   sendEvent('powerup_bolt_collected', {
+    track_id: trackId,
     athlete_id: athlete.id,
     athlete_name: athlete.name,
     theme,
@@ -92,8 +108,10 @@ export function trackLeaderboardSave(
   athleteId: string,
   rankPosition: number | null,
   elapsedRealSec: number,
+  trackId: TrackId = 'alphaville',
 ): void {
   sendEvent('leaderboard_score_saved', {
+    track_id: trackId,
     athlete_id: athleteId,
     rank_position: rankPosition ?? 0,
     elapsed_sec: Math.round(elapsedRealSec * 10) / 10,

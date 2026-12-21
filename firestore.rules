@@ -41,5 +41,31 @@ service cloud.firestore {
       allow read: if true;
       allow write: if false;
     }
+
+    // Salas de Duelo 1v1 Ao Vivo (rooms/{roomCode} + players/{host|guest})
+    match /rooms/{roomCode} {
+      allow read: if true;
+      allow create, update: if roomCode.matches('^[A-Z2-9]{5}$')
+        && request.resource.data.code == roomCode
+        && request.resource.data.trackId in ['alphaville', 'parcao']
+        && request.resource.data.athleteMode in ['same', 'free']
+        && request.resource.data.status in ['waiting', 'countdown', 'running', 'finished']
+        && request.resource.data.round is number
+        && request.resource.data.round >= 1;
+      allow delete: if false;
+
+      match /players/{role} {
+        allow read: if true;
+        allow create, update: if roomCode.matches('^[A-Z2-9]{5}$')
+          && role in ['host', 'guest']
+          && request.resource.data.role == role
+          && request.resource.data.playerName is string
+          && request.resource.data.playerName.size() >= 2
+          && request.resource.data.playerName.size() <= 20
+          && request.resource.data.athleteId is string
+          && request.resource.data.state in ['waiting', 'ready', 'racing', 'finished', 'dnf'];
+        allow delete: if false;
+      }
+    }
   }
 }

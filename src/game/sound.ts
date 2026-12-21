@@ -481,6 +481,75 @@ export class SoundManager {
   }
 
   /**
+   * Latidinho curto e simpático ("au-au!") ao esbarrar perto de um cachorro na calçada do Parcão.
+   */
+  public playDogBark(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || ctx.state !== 'running') return;
+
+    const now = ctx.currentTime;
+    const barks = [
+      { offset: 0, startFreq: 520, peakFreq: 760, endFreq: 340, dur: 0.085 },
+      { offset: 0.115, startFreq: 580, peakFreq: 840, endFreq: 370, dur: 0.095 },
+    ];
+
+    for (const bark of barks) {
+      const t = now + bark.offset;
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(bark.startFreq, t);
+      osc.frequency.exponentialRampToValueAtTime(bark.peakFreq, t + 0.025);
+      osc.frequency.exponentialRampToValueAtTime(bark.endFreq, t + bark.dur);
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(980, t);
+      filter.Q.value = 2.2;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.22, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + bark.dur);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + bark.dur + 0.015);
+    }
+  }
+
+  /**
+   * Sinal sonoro vibrante ao fechar uma volta no circuito oval do Parcão.
+   */
+  public playLapComplete(isFinalLap: boolean): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || ctx.state !== 'running') return;
+
+    const now = ctx.currentTime;
+    const notes = isFinalLap ? [783.99, 987.77, 1318.51] : [659.25, 987.77];
+    notes.forEach((freq, i) => {
+      const t = now + i * 0.075;
+      const dur = i === notes.length - 1 ? 0.26 : 0.11;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.16, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    });
+  }
+
+  /**
    * Efeito elétrico de turbo ao coletar o power-up Raio RUIMNERS.
    */
   public playPowerupDash(): void {
@@ -595,6 +664,34 @@ export class SoundManager {
       noise.start(burstStart);
       noise.stop(burstStart + 0.46);
     }
+  }
+
+  /**
+   * Bipe de contagem regressiva sincronizada do Duelo 1v1 (`3... 2... 1... VAI!`).
+   */
+  public playCountdownBeep(isGo: boolean): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || ctx.state !== 'running') return;
+
+    const now = ctx.currentTime;
+    const dur = isGo ? 0.34 : 0.12;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = isGo ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(isGo ? 880 : 523.25, now);
+    if (isGo) {
+      osc.frequency.exponentialRampToValueAtTime(1046.5, now + 0.14);
+    }
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(isGo ? 0.22 : 0.16, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
   }
 
   /**

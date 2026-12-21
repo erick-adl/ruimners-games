@@ -106,11 +106,14 @@ export function createInitialRunnerState(track: TrackData): RunnerState {
     strideCount: 0,
     coneHitCooldown: 0,
     carHitCooldown: 0,
+    npcHitCooldown: 0,
     inPuddle: false,
     isOffRoad: false,
     coneHits: 0,
     puddleHits: 0,
     carHits: 0,
+    pedestrianHits: 0,
+    dogHits: 0,
     lastStrideFlash: 0,
     dashTimerSec: 0,
     preDashSpeedMps: 0,
@@ -382,9 +385,9 @@ export function stepRunnerPhysics(
     }
   }
 
-  // 6. Manter corredor dentro dos limites físicos do corredor da orla (mureta/parque e areia/mar)
+  // 6. Manter corredor dentro dos limites físicos da pista (Alphaville: mureta/areia | Parcão: lago/avenida)
   const updatedProjection = projectPointToTrack(track, runner.x, runner.y);
-  const maxLat = GAME_CONFIG.MAX_LATERAL_OFFSET_PX;
+  const maxLat = track.maxLateralOffsetPx;
   if (Math.abs(updatedProjection.lateralOffset) > maxLat) {
     const clampedLat = Math.sign(updatedProjection.lateralOffset) * maxLat;
     const pt = updatedProjection.closestPoint;
@@ -395,8 +398,8 @@ export function stepRunnerPhysics(
     events.projection = updatedProjection;
   }
 
-  // Evitar correr muito para trás da linha de largada
-  if (events.projection.s < -140) {
+  // Em pistas lineares, evitar correr muito para trás da linha de largada
+  if (!track.isLoop && events.projection.s < -140) {
     const pt = track.points[track.startIndex];
     runner.y = Math.min(runner.y, pt.y + 140);
     events.projection = projectPointToTrack(track, runner.x, runner.y);

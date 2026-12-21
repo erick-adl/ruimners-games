@@ -2,14 +2,16 @@ import foraRuimnersImgUrl from '../assets/images/avulso/fora-ruimners.png';
 import type { Athlete } from '../data/athletes';
 import { getPreloadedImage } from './assetPreloader';
 import { GAME_CONFIG } from './config';
+import type { RemoteRunnerRenderData } from './remoteRunner';
 import { ProceduralRunnerRenderer, type RunnerRenderer } from './runnerRenderer';
 import { getThemeDecorator, type ScenarioThemeDecorator, type SeasonTheme } from './themes';
-import type { SceneryProp, TrackData, TrackLandmark } from './track';
+import { sampleTrackAtS, type SceneryProp, type TrackData, type TrackLandmark } from './track';
 import type {
   FloatingCallout,
   PaceZone,
   Particle,
   RunnerState,
+  SidewalkNpc,
   TrackObstacle,
   TrackPoint,
   TrackPowerup,
@@ -24,6 +26,8 @@ export interface RenderFrameState {
   zone: PaceZone;
   theme: SeasonTheme;
   trafficCars: TrafficCar[];
+  pedestrians?: SidewalkNpc[];
+  remoteRunner?: RemoteRunnerRenderData | null;
   particles: Particle[];
   callouts: FloatingCallout[];
   timeSec: number;
@@ -61,6 +65,8 @@ export class WorldRenderer {
       zone,
       theme,
       trafficCars,
+      pedestrians = [],
+      remoteRunner = null,
       particles,
       callouts,
       timeSec,
@@ -69,57 +75,72 @@ export class WorldRenderer {
     } = state;
     const decorator = getThemeDecorator(theme);
 
-    // Fundo base: gramado amplo do Alphaville Gravataí
+    // Fundo base: gramado amplo
     ctx.fillStyle = '#5a8a28';
     ctx.fillRect(0, 0, viewportWidth, viewportHeight);
 
     ctx.save();
     const screenAnchorX = viewportWidth * 0.5;
-    const screenAnchorY = viewportHeight * 0.64;
+    const screenAnchorY = track.isLoop ? viewportHeight * 0.5 : viewportHeight * 0.64;
     ctx.translate(screenAnchorX - cameraX, screenAnchorY - cameraY);
 
-    const visibleMargin = Math.max(viewportWidth, viewportHeight) + 320;
+    const visibleMargin = Math.max(viewportWidth, viewportHeight) + 340;
+    const minX = cameraX - visibleMargin;
+    const maxX = cameraX + visibleMargin;
     const minY = cameraY - visibleMargin;
     const maxY = cameraY + visibleMargin;
-    const visiblePoints = this.getVisibleSlice(track.points, minY, maxY);
+    const isInView = (x: number, y: number): boolean =>
+      x >= minX && x <= maxX && y >= minY && y <= maxY;
 
-    if (visiblePoints.length >= 2) {
-      const halfRoad = track.roadHalfWidthPx;
-      const sectorRuns = this.splitVisibleBySector(visiblePoints);
+    if (track.id === 'parcao' && track.parcaoDetails) {
+      this.drawParcaoEnvironment(ctx, track, decorator, timeSec);
+    } else {
+      const visiblePoints = this.getVisibleSlice(track.points, minY, maxY);
 
-      // 1. Elementos laterais por setor (canteiro, pista de corrida, mata e muros)
-      for (const run of sectorRuns) {
-        this.drawSectorEnvironment(ctx, run, halfRoad, track.totalLengthPx, decorator, timeSec);
-      }
+      if (visiblePoints.length >= 2) {
+        const halfRoad = track.roadHalfWidthPx;
+        const sectorRuns = this.splitVisibleBySector(visiblePoints);
 
-      // 2. Pista principal + pista duplicada esquerda (100% idênticas nos trechos duplicados!)
-      const duplicatedCenterOffset = -(halfRoad * 2 + 54);
-      const surfaceRuns = this.splitVisibleBySurface(visiblePoints);
-      for (const run of surfaceRuns) {
-        const isPaver = run[0].isPaver;
-        const isSaoPaulo = run[0].sector === 'sao_paulo';
-
-        // Pista duplicada esquerda (nos 3 setores duplicados: R. Paraná Oeste, Av. Alphaville e R. Paraná Leste)
-        if (!isSaoPaulo) {
-          this.drawRoadway(ctx, run, duplicatedCenterOffset, halfRoad, isPaver, false);
+        // 1. Elementos laterais por setor (canteiro, pista de corrida, mata e muros)
+        for (const run of sectorRuns) {
+          this.drawSectorEnvironment(ctx, run, halfRoad, track.totalLengthPx, decorator, timeSec);
         }
 
-        // Pista principal onde o jogador corre
-        this.drawRoadway(ctx, run, 0, halfRoad, isPaver, isSaoPaulo);
+        // 2. Pista principal + pista duplicada esquerda (100% idênticas nos trechos duplicados!)
+        const duplicatedCenterOffset = -(halfRoad * 2 + 54);
+        const surfaceRuns = this.splitVisibleBySurface(visiblePoints);
+        for (const run of surfaceRuns) {
+          const isPaver = run[0].isPaver;
+          const isSaoPaulo = run[0].sector === 'sao_paulo';
+
+          // Pista duplicada esquerda (nos 3 setores duplicados: R. Paraná Oeste, Av. Alphaville e R. Paraná Leste)
+          if (!isSaoPaulo) {
+            this.drawRoadway(ctx, run, duplicatedCenterOffset, halfRoad, isPaver, false);
+          }
+
+          // Pista principal onde o jogador corre
+          this.drawRoadway(ctx, run, 0, halfRoad, isPaver, isSaoPaulo);
+        }
       }
     }
 
-    // 3. Faixas de pedestre e pontos de referência no chão (quadra, quiosque)
+    // 3. Faixas de pedestre e pontos de referência no chão (quadra, parquinho, banheiro, Parada 79)
     for (const lm of track.landmarks) {
-      if (lm.y < minY || lm.y > maxY) continue;
-      if (lm.kind === 'crosswalk' || lm.kind === 'sports_court') {
+      if (!isInView(lm.x, lm.y)) continue;
+      if (
+        lm.kind === 'crosswalk' ||
+        lm.kind === 'sports_court' ||
+        lm.kind === 'playground' ||
+        lm.kind === 'public_restroom' ||
+        lm.kind === 'bus_stop_parada79'
+      ) {
         this.drawLandmark(ctx, lm, track.roadHalfWidthPx);
       }
     }
 
-    // 4. Nomes das ruas pintados no piso (R. PARANÁ, AV. ALPHAVILLE, R. SÃO PAULO)
+    // 4. Nomes das ruas pintados no piso
     for (const mark of track.streetMarkings) {
-      if (mark.point.y >= minY && mark.point.y <= maxY) {
+      if (isInView(mark.point.x, mark.point.y)) {
         this.drawStreetPainting(ctx, mark.point, mark.label);
       }
     }
@@ -127,16 +148,23 @@ export class WorldRenderer {
     // 5. Largada, Chegada e marcações 250m / 500m / 750m
     const startPt = track.points[track.startIndex];
     const finishPt = track.points[track.finishIndex];
-    this.drawStartFinishLine(ctx, startPt, track.roadHalfWidthPx, 'LARGADA', false);
-    this.drawStartFinishLine(ctx, finishPt, track.roadHalfWidthPx, 'CHEGADA', true);
-    if (startPt.y >= minY && startPt.y <= maxY) {
-      decorator.decorateStartFinish?.(ctx, startPt, track.roadHalfWidthPx, false, timeSec);
-    }
-    if (finishPt.y >= minY && finishPt.y <= maxY) {
-      decorator.decorateStartFinish?.(ctx, finishPt, track.roadHalfWidthPx, true, timeSec);
+    if (track.isLoop) {
+      if (isInView(startPt.x, startPt.y)) {
+        this.drawStartFinishLine(ctx, startPt, track.roadHalfWidthPx, 'LARGADA / VOLTA', true);
+        decorator.decorateStartFinish?.(ctx, startPt, track.roadHalfWidthPx, true, timeSec);
+      }
+    } else {
+      this.drawStartFinishLine(ctx, startPt, track.roadHalfWidthPx, 'LARGADA', false);
+      this.drawStartFinishLine(ctx, finishPt, track.roadHalfWidthPx, 'CHEGADA', true);
+      if (isInView(startPt.x, startPt.y)) {
+        decorator.decorateStartFinish?.(ctx, startPt, track.roadHalfWidthPx, false, timeSec);
+      }
+      if (isInView(finishPt.x, finishPt.y)) {
+        decorator.decorateStartFinish?.(ctx, finishPt, track.roadHalfWidthPx, true, timeSec);
+      }
     }
     for (const marker of track.distanceMarkers) {
-      if (marker.point.y >= minY && marker.point.y <= maxY) {
+      if (isInView(marker.point.x, marker.point.y)) {
         this.drawDistanceMarker(ctx, marker.point, marker.label);
       }
     }
@@ -144,7 +172,7 @@ export class WorldRenderer {
     // 6. Poças d'água (no chão, abaixo do corredor)
     for (const obs of track.obstacles) {
       if (obs.kind !== 'puddle') continue;
-      if (obs.y < minY || obs.y > maxY) continue;
+      if (!isInView(obs.x, obs.y)) continue;
       this.drawPuddle(ctx, obs, timeSec);
     }
 
@@ -153,7 +181,7 @@ export class WorldRenderer {
 
     // 8. Cones RUIMNERS e Carros estacionados
     for (const obs of track.obstacles) {
-      if (obs.y < minY || obs.y > maxY) continue;
+      if (!isInView(obs.x, obs.y)) continue;
       if (obs.kind === 'cone') {
         this.drawCone(ctx, obs, decorator);
       } else if (obs.kind === 'car') {
@@ -164,28 +192,44 @@ export class WorldRenderer {
     // 8a. Power-ups flutuantes na pista (Raio RUIMNERS — ativo em todos os temas!)
     for (const powerup of track.powerups) {
       if (powerup.collected) continue;
-      if (powerup.y < minY || powerup.y > maxY) continue;
+      if (!isInView(powerup.x, powerup.y)) continue;
       this.drawRuimnersBolt(ctx, powerup, timeSec);
     }
 
-    // 8b. Fluxo de carros em movimento (ultrapassagem por trás + contra-mão) com faróis acesos
+    // 8b. Fluxo de carros em movimento (Alphaville) com faróis acesos
     for (const car of trafficCars) {
-      if (car.y < minY || car.y > maxY) continue;
+      if (!isInView(car.x, car.y)) continue;
       this.drawTrafficCar(ctx, car, timeSec);
+    }
+
+    // 8c. Corredores e tutores com cachorros na calçada (Parcão de Gravataí!)
+    for (const npc of pedestrians) {
+      if (!isInView(npc.x, npc.y)) continue;
+      this.drawSidewalkNpc(ctx, npc, timeSec);
+    }
+
+    // 8d. Adversário online ao vivo (Duelo 1v1) com plaquinha de nome flutuante!
+    if (remoteRunner && isInView(remoteRunner.runner.x, remoteRunner.runner.y)) {
+      this.drawRemoteOpponent(ctx, remoteRunner, theme, timeSec);
     }
 
     // 9. Corredor (desacoplado via RunnerRenderer)
     this.runnerRenderer.draw(ctx, { runner, athlete, zone, theme, timeSec });
 
-    // 10. Elementos elevados de cenário (casas, árvores, mata, arbustos, postes)
+    // 9b. Túnel metálico / Túnel de Luzes de Natal do Parcão (desenhado POR CIMA do corredor!)
+    if (track.id === 'parcao' && track.parcaoDetails) {
+      this.drawParcaoTunnel(ctx, track, theme, timeSec);
+    }
+
+    // 10. Elementos elevados de cenário (casas, árvores, mata, arbustos, postes, bancos, lixeiras)
     for (const prop of track.scenery) {
-      if (prop.y < minY || prop.y > maxY) continue;
+      if (!isInView(prop.x, prop.y)) continue;
       this.drawSceneryProp(ctx, prop, decorator, timeSec);
     }
 
     // 11. Landmarks elevados (Gazebo RUIMNERS, Quiosque, Manifestantes FORA RUIMNERS, Wind-Banners, Cavalete)
     for (const lm of track.landmarks) {
-      if (lm.y < minY || lm.y > maxY) continue;
+      if (!isInView(lm.x, lm.y)) continue;
       if (
         lm.kind === 'ruimners_gazebo' ||
         lm.kind === 'kiosk' ||
@@ -202,17 +246,492 @@ export class WorldRenderer {
 
     ctx.restore();
 
-    // 13. Alerta em espaço de tela na borda inferior para carros vindo por trás
-    this.drawRearTrafficWarnings(
-      ctx,
-      viewportWidth,
-      viewportHeight,
-      screenAnchorX,
-      cameraX,
-      runnerS,
-      trafficCars,
-      timeSec,
+    // 13. Alerta em espaço de tela na borda inferior para carros vindo por trás (Alphaville)
+    if (!track.isLoop) {
+      this.drawRearTrafficWarnings(
+        ctx,
+        viewportWidth,
+        viewportHeight,
+        screenAnchorX,
+        cameraX,
+        runnerS,
+        trafficCars,
+        timeSec,
+      );
+    }
+  }
+
+  /**
+   * Renderiza o cenário completo do circuito oval do Parcão de Gravataí:
+   * rua de asfalto externa, calçada estreita (lajotas bege + paver com graminha atrás do Fórum),
+   * gramado interno, Praça de Saibro, Lago do Parcão com vegetação aquática e fileira de pedras rústicas.
+   */
+  private drawParcaoEnvironment(
+    ctx: CanvasRenderingContext2D,
+    track: TrackData,
+    _decorator: ScenarioThemeDecorator,
+    timeSec: number,
+  ): void {
+    const details = track.parcaoDetails;
+    if (!details) return;
+    const pts = track.points;
+    const halfW = track.roadHalfWidthPx;
+
+    // 1. Calçada externa (além da avenida) + Avenida perimetral de asfalto ao redor de todo o Parcão
+    this.drawRibbon(ctx, pts, halfW + 8, halfW + 188, '#3a404a');
+    this.drawRibbon(ctx, pts, halfW + 188, halfW + 224, '#c8bfb0');
+    this.drawOffsetLine(ctx, pts, halfW + 98, '#eab308', [20, 22], 3);
+    this.drawOffsetLine(ctx, pts, halfW + 182, 'rgba(248, 250, 252, 0.72)', [], 2.2);
+
+    // 2. Interior completo do parque (gramado contínuo preenchendo todo o miolo do oval)
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const ix = p.x - p.nx * (halfW + 4);
+      const iy = p.y - p.ny * (halfW + 4);
+      if (i === 0) ctx.moveTo(ix, iy);
+      else ctx.lineTo(ix, iy);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#63972c';
+    ctx.fill();
+
+    // 3. Praça de Saibro avermelhado (metade sul-leste)
+    const plaza = details.saibroPlaza;
+    ctx.save();
+    ctx.fillStyle = '#c89268';
+    ctx.strokeStyle = '#a36f48';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(
+      plaza.x - plaza.width * 0.5,
+      plaza.y - plaza.height * 0.5,
+      plaza.width,
+      plaza.height,
+      26,
     );
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // 4. Lago do Parcão (metade norte) com barranco sombreado, água esmeralda e vegetação aquática!
+    const poly = details.lakePolygon;
+    if (poly.length >= 3) {
+      // Barranco verde-escuro úmido ao redor do lago
+      ctx.save();
+      ctx.beginPath();
+      poly.forEach((p, idx) => {
+        const bx = details.lakeCenter.x + (p.x - details.lakeCenter.x) * 1.07;
+        const by = details.lakeCenter.y + (p.y - details.lakeCenter.y) * 1.07;
+        if (idx === 0) ctx.moveTo(bx, by);
+        else ctx.lineTo(bx, by);
+      });
+      ctx.closePath();
+      ctx.fillStyle = '#487622';
+      ctx.fill();
+
+      // Corpo d'água do lago
+      ctx.beginPath();
+      poly.forEach((p, idx) => {
+        if (idx === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.closePath();
+      const grad = ctx.createRadialGradient(
+        details.lakeCenter.x - 40,
+        details.lakeCenter.y - 50,
+        30,
+        details.lakeCenter.x,
+        details.lakeCenter.y,
+        340,
+      );
+      grad.addColorStop(0, '#2a6b62');
+      grad.addColorStop(0.65, '#1e4f4b');
+      grad.addColorStop(1, '#193b37');
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Vegetação aquática característica (macrófitas verdes como nas fotos reais!)
+      for (const pad of details.lilyPads) {
+        ctx.fillStyle = 'rgba(77, 124, 15, 0.52)';
+        ctx.beginPath();
+        ctx.ellipse(pad.x, pad.y, pad.rx, pad.ry, pad.rot, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(132, 204, 22, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(pad.x - 6, pad.y - 4, pad.rx * 0.55, pad.ry * 0.52, pad.rot, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Reflexos suaves de água ondulando
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.22)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 6; i++) {
+        const rx = details.lakeCenter.x - 105 + ((i * 53) % 210);
+        const ry = details.lakeCenter.y - 130 + i * 52;
+        const drift = Math.sin(timeSec * 1.8 + i) * 8;
+        ctx.beginPath();
+        ctx.moveTo(rx - 18 + drift, ry);
+        ctx.lineTo(rx + 18 + drift, ry);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 5. Meios-fios da calçada estreita do Parcão (borda externa amarela na Parada 79 / branca no resto)
+    this.drawRibbon(ctx, pts, -(halfW + 7), -halfW, '#cbd5e1');
+    this.drawRibbon(ctx, pts, halfW, halfW + 8, '#e2e8f0');
+
+    // Meio-fio amarelo característico na Av. Dorival / Parada 79
+    const paradaRun = pts.filter((p) => p.sector === 'parada_79');
+    if (paradaRun.length >= 2) {
+      this.drawRibbon(ctx, paradaRun, halfW, halfW + 8, '#eab308');
+    }
+
+    // Meio-fio interno colorido na Praça da R. Angelino Lorenzi (igual às fotos do Street View!)
+    const plazaColors = ['#ef4444', '#facc15', '#3b82f6', '#22c55e'];
+    for (let i = 0; i < pts.length - 1; i++) {
+      if (pts[i].sector !== 'angelino_lorenzi') continue;
+      const a = pts[i];
+      const b = pts[i + 1];
+      ctx.strokeStyle = plazaColors[i % plazaColors.length];
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(a.x - a.nx * (halfW + 3.5), a.y - a.ny * (halfW + 3.5));
+      ctx.lineTo(b.x - b.nx * (halfW + 3.5), b.y - b.ny * (halfW + 3.5));
+      ctx.stroke();
+    }
+
+    // 6. Piso da Calçada do Parcão (lajotas quadradas bege/areia + trecho de bloquete/paver atrás do Fórum!)
+    const surfaceRuns = this.splitVisibleBySurface(pts);
+    for (const run of surfaceRuns) {
+      const isPaver = run[0].isPaver;
+      this.drawRibbon(ctx, run, -halfW, halfW, isPaver ? '#968978' : '#cfc2ae');
+
+      // Rejunte transversal e longitudinal das lajotas/bloquetes
+      ctx.save();
+      ctx.strokeStyle = isPaver ? 'rgba(63, 98, 18, 0.24)' : 'rgba(100, 88, 72, 0.24)';
+      ctx.lineWidth = 1.4;
+      for (let i = 0; i < run.length; i++) {
+        const p = run[i];
+        ctx.beginPath();
+        ctx.moveTo(p.x - p.nx * (halfW - 2), p.y - p.ny * (halfW - 2));
+        ctx.lineTo(p.x + p.nx * (halfW - 2), p.y + p.ny * (halfW - 2));
+        ctx.stroke();
+      }
+      // Linhas longitudinais dividindo as fileiras de lajotas (3 fileiras visuais como na foto!)
+      for (const latFrac of [-0.5, 0, 0.5]) {
+        this.drawOffsetLine(
+          ctx,
+          run,
+          latFrac * halfW,
+          isPaver ? 'rgba(63, 98, 18, 0.18)' : 'rgba(100, 88, 72, 0.22)',
+          [],
+          1.2,
+        );
+      }
+      ctx.restore();
+    }
+
+    // 7. Setas direcionais sutis pintadas na calçada indicando o sentido anti-horário
+    for (const arrowS of details.directionArrowsS) {
+      const pt = sampleTrackAtS(pts, arrowS);
+      ctx.save();
+      ctx.translate(pt.x, pt.y);
+      ctx.rotate(Math.atan2(pt.ty, pt.tx));
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (const shift of [-10, 6]) {
+        ctx.beginPath();
+        ctx.moveTo(shift - 8, -11);
+        ctx.lineTo(shift + 5, 0);
+        ctx.lineTo(shift - 8, 11);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 8. Fileira icônica das PEDRAS RÚSTICAS GRANDES margeando o Lago do Parcão!
+    for (const rock of details.boulders) {
+      ctx.save();
+      ctx.translate(rock.x, rock.y);
+      ctx.rotate(rock.rotation);
+
+      // Sombra projetada da pedra sobre a calçada/grama
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(4, 4, rock.rx, rock.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Polígono facetado rústico da pedra
+      ctx.fillStyle = rock.shade;
+      ctx.strokeStyle = '#292524';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-rock.rx, -rock.ry * 0.35);
+      ctx.lineTo(-rock.rx * 0.4, -rock.ry);
+      ctx.lineTo(rock.rx * 0.55, -rock.ry * 0.85);
+      ctx.lineTo(rock.rx, 0);
+      ctx.lineTo(rock.rx * 0.5, rock.ry * 0.92);
+      ctx.lineTo(-rock.rx * 0.6, rock.ry * 0.85);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Face superior mais clara (luz do sol)
+      ctx.fillStyle = 'rgba(214, 211, 209, 0.24)';
+      ctx.beginPath();
+      ctx.ellipse(-rock.rx * 0.15, -rock.ry * 0.18, rock.rx * 0.45, rock.ry * 0.38, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 9. Carros estacionados na rua externa (decorativos, fora da calçada!)
+    for (const car of details.outerParkedCars) {
+      this.drawCarBody(
+        ctx,
+        car.x,
+        car.y,
+        car.rotation,
+        car.halfLength,
+        car.halfWidth,
+        car.color,
+        false,
+      );
+    }
+  }
+
+  /**
+   * Desenha o icônico Túnel de Arcos Metálicos sobre a calçada da R. Angelino Lorenzi.
+   * No tema `natal`, acende inteiro em centenas de luzinhas cintilantes ("É Natal no Parcão de Gravataí!").
+   */
+  private drawParcaoTunnel(
+    ctx: CanvasRenderingContext2D,
+    track: TrackData,
+    theme: SeasonTheme,
+    timeSec: number,
+  ): void {
+    const details = track.parcaoDetails;
+    if (!details) return;
+
+    const halfW = track.roadHalfWidthPx + 6;
+    const isNatal = theme === 'natal';
+    const archCount = 9;
+
+    ctx.save();
+    for (let i = 0; i < archCount; i++) {
+      const t = i / (archCount - 1);
+      const s = details.tunnelStartS + t * (details.tunnelEndS - details.tunnelStartS);
+      const pt = sampleTrackAtS(track.points, s);
+      const lx = pt.x - pt.nx * halfW;
+      const ly = pt.y - pt.ny * halfW;
+      const rx = pt.x + pt.nx * halfW;
+      const ry = pt.y + pt.ny * halfW;
+
+      // Sombra projetada do arco
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(lx + 4, ly + 4);
+      ctx.lineTo(rx + 4, ry + 4);
+      ctx.stroke();
+
+      // Arco metálico principal
+      ctx.strokeStyle = isNatal ? 'rgba(226, 232, 240, 0.85)' : '#57534e';
+      ctx.lineWidth = isNatal ? 3 : 2.6;
+      ctx.beginPath();
+      ctx.moveTo(lx, ly);
+      ctx.lineTo(rx, ry);
+      ctx.stroke();
+
+      // No tema Natal: pisca-pisca branco/dourado cintilante por cima de todo o túnel!
+      if (isNatal) {
+        const bulbSteps = 8;
+        for (let b = 0; b <= bulbSteps; b++) {
+          const frac = b / bulbSteps;
+          const bx = lx + (rx - lx) * frac;
+          const by = ly + (ry - ly) * frac;
+          const twinkle = 0.55 + Math.sin(timeSec * 7.5 + i * 1.1 + b * 0.9) * 0.45;
+
+          ctx.fillStyle = `rgba(224, 242, 254, ${0.32 * twinkle})`;
+          ctx.beginPath();
+          ctx.arc(bx, by, 6.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = (i + b) % 3 === 0 ? '#fef08a' : '#ffffff';
+          ctx.beginPath();
+          ctx.arc(bx, by, 2.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // Longarinas laterais ligando os arcos do túnel
+    const startPt = sampleTrackAtS(track.points, details.tunnelStartS);
+    const endPt = sampleTrackAtS(track.points, details.tunnelEndS);
+    ctx.strokeStyle = isNatal ? 'rgba(248, 250, 252, 0.65)' : 'rgba(87, 83, 78, 0.75)';
+    ctx.lineWidth = 2;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(startPt.x + startPt.nx * halfW * side, startPt.y + startPt.ny * halfW * side);
+      ctx.lineTo(endPt.x + endPt.nx * halfW * side, endPt.y + endPt.ny * halfW * side);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Desenha outros corredores (mesmo sentido ou contrário) e pessoas passeando com cachorros na guia
+   * na calçada estreita do Parcão de Gravataí.
+   */
+  private drawSidewalkNpc(ctx: CanvasRenderingContext2D, npc: SidewalkNpc, timeSec: number): void {
+    // 1. Se for tutor com cachorro, desenha a guia e o cachorrinho primeiro!
+    if (
+      npc.kind === 'dog_walker' &&
+      npc.dogX !== undefined &&
+      npc.dogY !== undefined &&
+      npc.dogColor
+    ) {
+      // Guia/coleira curvada ligando a mão da pessoa à coleira do cachorro
+      const midX = (npc.x + npc.dogX) * 0.5;
+      const midY = (npc.y + npc.dogY) * 0.5 + 3;
+      ctx.save();
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(npc.x, npc.y);
+      ctx.quadraticCurveTo(midX, midY, npc.dogX, npc.dogY);
+      ctx.stroke();
+      ctx.restore();
+
+      // Cachorrinho top-down animado (corpinho, orelhas caídas, focinho, patinhas e rabo abanando!)
+      ctx.save();
+      ctx.translate(npc.dogX, npc.dogY);
+      ctx.rotate(npc.rotation);
+
+      const wag = Math.sin(timeSec * 14 + npc.stridePhase) * 4;
+      const step = Math.sin(npc.stridePhase * 1.8) * 2.5;
+
+      // Sombra
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.3)';
+      ctx.beginPath();
+      ctx.ellipse(2, 3, 11, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rabinho abanando (-X)
+      ctx.strokeStyle = npc.dogColor;
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-9, 0);
+      ctx.lineTo(-14.5, wag);
+      ctx.stroke();
+
+      // Patinhas trotando
+      ctx.fillStyle = '#451a03';
+      ctx.beginPath();
+      ctx.arc(5 + step, -4.8, 2, 0, Math.PI * 2);
+      ctx.arc(5 - step, 4.8, 2, 0, Math.PI * 2);
+      ctx.arc(-5 - step, -4.8, 2, 0, Math.PI * 2);
+      ctx.arc(-5 + step, 4.8, 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Corpo do cachorro
+      ctx.fillStyle = npc.dogColor;
+      ctx.strokeStyle = '#1c1917';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.ellipse(-1, 0, 9, 4.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Coleira vermelha no pescoço
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(5.5, -4.2);
+      ctx.lineTo(5.5, 4.2);
+      ctx.stroke();
+
+      // Cabeça + orelhinhas caídas + focinho (+X)
+      ctx.fillStyle = npc.dogColor;
+      ctx.beginPath();
+      ctx.ellipse(9, 0, 4.8, 4.1, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#451a03';
+      ctx.beginPath();
+      ctx.ellipse(7.5, -4.2, 2.6, 1.5, -0.3, 0, Math.PI * 2);
+      ctx.ellipse(7.5, 4.2, 2.6, 1.5, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Focinho preto
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.arc(13.2, 0, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    // 2. Desenha a pessoa (corredor ou tutor caminhando) em top-down
+    ctx.save();
+    ctx.translate(npc.x, npc.y);
+    ctx.rotate(npc.rotation);
+
+    const swing = Math.sin(npc.stridePhase) * (npc.kind === 'dog_walker' ? 4 : 8);
+
+    // Sombra
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+    ctx.beginPath();
+    ctx.ellipse(2, 3, 12, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tênis alternando na passada
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.ellipse(swing, -5.5, 4.5, 2.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(-swing, 5.5, 4.5, 2.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Braços balançando
+    ctx.strokeStyle = npc.skinTone;
+    ctx.lineWidth = 3.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, -9.5);
+    ctx.lineTo(-swing * 0.75, -10.5);
+    ctx.moveTo(0, 9.5);
+    ctx.lineTo(swing * 0.75, 10.5);
+    ctx.stroke();
+
+    // Tronco / camiseta esportiva
+    ctx.fillStyle = npc.shirtColor;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 7.5, 10.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cabeça + cabelo
+    ctx.fillStyle = npc.skinTone;
+    ctx.beginPath();
+    ctx.arc(2, 0, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = npc.hairColor;
+    ctx.beginPath();
+    ctx.arc(0.8, 0, 5, Math.PI * 0.45, Math.PI * 1.55);
+    ctx.fill();
+
+    ctx.restore();
   }
 
   /**
@@ -674,6 +1193,107 @@ export class WorldRenderer {
       ctx.fillStyle = '#c8ff00';
       ctx.font = '900 8.5px system-ui, sans-serif';
       ctx.fillText('RUIMNERS', 0, 7);
+    } else if (lm.kind === 'bus_stop_parada79') {
+      // Abrigo azul curvado clássico da Parada 79 (Av. Dorival)
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
+      ctx.beginPath();
+      ctx.roundRect(-64, -15, 134, 34, 8);
+      ctx.fill();
+
+      // Piso cinza de embarque
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(-68, -18, 136, 36);
+
+      // Cobertura azul translúcida curvada
+      ctx.fillStyle = '#1d4ed8';
+      ctx.strokeStyle = '#60a5fa';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.roundRect(-62, -13, 124, 24, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      // Costelas estruturais do teto
+      ctx.strokeStyle = 'rgba(219, 234, 254, 0.55)';
+      ctx.lineWidth = 1.6;
+      for (let x = -42; x <= 42; x += 21) {
+        ctx.beginPath();
+        ctx.moveTo(x, -13);
+        ctx.lineTo(x, 11);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '900 9px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('PARADA 79', 0, -1);
+    } else if (lm.kind === 'public_restroom') {
+      // Pavilhão do Banheiro Público do Parcão (centro-oeste do gramado)
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+      ctx.beginPath();
+      ctx.roundRect(-42, -26, 90, 58, 6);
+      ctx.fill();
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-46, -30, 92, 60, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Telhado cinza-azulado em duas águas
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(-40, -24, 80, 48);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-40, 0);
+      ctx.lineTo(40, 0);
+      ctx.stroke();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '800 9px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('WC PARCÃO', 0, 0);
+    } else if (lm.kind === 'playground') {
+      // Parquinho infantil colorido sobre a Praça de Saibro
+      ctx.strokeStyle = '#3b82f6';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(-54, -46, 108, 92);
+
+      // Escorregador amarelo/vermelho + casinha azul
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(-38, -28, 28, 22);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(-10, -23, 24, 12);
+
+      // Balanço verde
+      ctx.strokeStyle = '#16a34a';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(22, -32);
+      ctx.lineTo(22, 16);
+      ctx.stroke();
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(16, -18, 12, 6);
+      ctx.fillRect(16, -2, 12, 6);
+
+      // Gira-gira colorido
+      ctx.fillStyle = '#0ea5e9';
+      ctx.beginPath();
+      ctx.arc(-18, 22, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-30, 22);
+      ctx.lineTo(-6, 22);
+      ctx.moveTo(-18, 10);
+      ctx.lineTo(-18, 34);
+      ctx.stroke();
     }
 
     ctx.restore();
@@ -1535,6 +2155,28 @@ export class WorldRenderer {
       ctx.beginPath();
       ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
       ctx.fill();
+    } else if (prop.kind === 'bench') {
+      // Banco de praça top-down (azul/madeira como nas fotos do Parcão)
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+      ctx.fillRect(-14, -4, 30, 11);
+      ctx.fillStyle = prop.color;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(-15, -5, 30, 10);
+      ctx.strokeRect(-15, -5, 30, 10);
+    } else if (prop.kind === 'bin') {
+      // Lixeira verde grande de reciclagem do Parcão
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+      ctx.fillRect(-8, -7, 19, 17);
+      ctx.fillStyle = '#15803d';
+      ctx.strokeStyle = '#052e16';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(-9, -8, 18, 16, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(-5, -3, 10, 4);
     }
 
     ctx.restore();
@@ -1544,6 +2186,50 @@ export class WorldRenderer {
     } else if (prop.kind === 'lamp') {
       decorator.decorateLamp?.(ctx, prop.x, prop.y, timeSec);
     }
+  }
+
+  /**
+   * Renderiza o corredor adversário no Duelo 1v1 ao vivo usando o mesmo RunnerRenderer
+   * (incluindo o carrinho verde do Padre Walker!) + plaquinha flutuante com o nome do rival.
+   */
+  private drawRemoteOpponent(
+    ctx: CanvasRenderingContext2D,
+    remote: RemoteRunnerRenderData,
+    theme: SeasonTheme,
+    timeSec: number,
+  ): void {
+    ctx.save();
+    ctx.globalAlpha = 0.92;
+    this.runnerRenderer.draw(ctx, {
+      runner: remote.runner,
+      athlete: remote.athlete,
+      zone: remote.zone,
+      theme,
+      timeSec,
+    });
+    ctx.restore();
+
+    // Plaquinha flutuante com o nome do rival acima do boneco
+    ctx.save();
+    ctx.translate(remote.runner.x, remote.runner.y - 38);
+    const label = `⚔️ ${remote.playerName}`;
+    ctx.font = '800 11px system-ui, -apple-system, sans-serif';
+    const textW = ctx.measureText(label).width;
+    const pillW = Math.max(54, textW + 14);
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(-pillW / 2, -11, pillW, 20, 999);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#e0f2fe';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 0, -0.5);
+    ctx.restore();
   }
 
   private drawParticles(ctx: CanvasRenderingContext2D, particles: Particle[]): void {

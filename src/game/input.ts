@@ -147,6 +147,11 @@ export class GameInput {
 
   private handleCanvasPointerDown = (e: PointerEvent): void => {
     if (!this.enabled) return;
+    if (e.pointerType === 'touch') {
+      // Impede gestos nativos do Safari (zoom/seleção) quando o dedo toca fora do botão PASSADA
+      e.preventDefault();
+      return;
+    }
     // No mouse (desktop), clique esquerdo no canvas dá passada.
     // No touch, os controles dedicados (direcional + botão de passada) cuidam disso.
     if (e.pointerType === 'mouse' && e.button === 0) {

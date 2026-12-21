@@ -16,6 +16,8 @@ describe('analytics', () => {
   const padreWalker = ATHLETES.find((a) => a.id === 'atleta-16')!;
 
   const sampleStats: RaceStats = {
+    trackId: 'parcao',
+    trackName: 'Parcão de Gravataí',
     athleteId: padreWalker.id,
     athleteName: `${padreWalker.name} (${padreWalker.nickname})`,
     targetPaceSec: padreWalker.targetPaceSecPerKm,
@@ -28,11 +30,15 @@ describe('analytics', () => {
     coneHits: 1,
     puddleHits: 0,
     carHits: 0,
+    pedestrianHits: 2,
+    dogHits: 1,
+    totalLaps: 3,
     grade: 'S',
   };
 
   it('monta corretamente os payloads dos eventos de corrida, chegada e game over', () => {
-    expect(buildRaceStartParams(padreWalker, 'natal', false)).toEqual({
+    expect(buildRaceStartParams(padreWalker, 'natal', false, 'parcao')).toEqual({
+      track_id: 'parcao',
       athlete_id: 'atleta-16',
       athlete_name: 'Padre Walker',
       difficulty: 'Médio',
@@ -42,12 +48,15 @@ describe('analytics', () => {
     });
 
     expect(buildRaceFinishParams(sampleStats, padreWalker, 'natal')).toMatchObject({
+      track_id: 'parcao',
       athlete_id: 'atleta-16',
       athlete_name: 'Padre Walker',
       elapsed_sec: 61.4,
       ideal_percent: 86,
       grade: 'S',
       cone_hits: 1,
+      pedestrian_hits: 2,
+      dog_hits: 1,
     });
 
     const overStats: RaceStats = {

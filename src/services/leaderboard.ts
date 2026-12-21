@@ -6,8 +6,43 @@ import {
   orderBy,
   query,
 } from 'firebase/firestore';
-import type { RaceStats } from '../game/types';
+import type { RaceStats, TrackId } from '../game/types';
 import { db } from './firebase';
+
+/**
+ * Detecta automaticamente se o jogo está rodando em um Firebase Hosting Preview Channel
+ * (ex.: `ruimners-games--preview-xxxxxx.web.app`) ou forçado via `?preview=1`.
+ */
+export function isPreviewEnvironment(
+  hostname: string = globalThis.window?.location?.hostname ?? '',
+  search: string = globalThis.window?.location?.search ?? '',
+): boolean {
+  if (hostname.includes('--')) {
+    return true;
+  }
+  try {
+    const params = new URLSearchParams(search);
+    const flag = params.get('preview');
+    return flag === '1' || flag === 'true';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Chave de ranking no Firestore por atleta e pista.
+ * Mantém 100% dos recordes existentes de Alphaville em `leaderboards/{athleteId}/runs`,
+ * separa o Parcão em `leaderboards/{athleteId}__parcao/runs` e isola o ambiente de preview
+ * em `preview__...` para que testes nunca poluam o ranking oficial do grupo.
+ */
+export function getLeaderboardKey(
+  athleteId: string,
+  trackId: TrackId = 'alphaville',
+  isPreview: boolean = isPreviewEnvironment(),
+): string {
+  const baseKey = trackId === 'alphaville' ? athleteId : `${athleteId}__${trackId}`;
+  return isPreview ? `preview__${baseKey}` : baseKey;
+}
 
 export interface LeaderboardEntry {
   id: string;
@@ -155,21 +190,23 @@ export class LeaderboardService {
   }
 
   /**
-   * Busca os melhores tempos de um atleta (com cache em memória por sessão).
+   * Busca os melhores tempos de um atleta em determinada pista (com cache em memória por sessão).
    */
   public async getTopRuns(
     athleteId: string,
     maxItems = MAX_STORED_TOP,
     forceRefresh = false,
+    trackId: TrackId = 'alphaville',
   ): Promise<LeaderboardEntry[]> {
-    if (!forceRefresh && this.cache.has(athleteId)) {
-      return this.cache.get(athleteId)!.slice(0, maxItems);
+    const key = getLeaderboardKey(athleteId, trackId);
+    if (!forceRefresh && this.cache.has(key)) {
+      return this.cache.get(key)!.slice(0, maxItems);
     }
 
     const fetchCount = Math.max(maxItems, MAX_STORED_TOP);
-    const entries = await this.repo.fetchTopRuns(athleteId, fetchCount);
+    const entries = await this.repo.fetchTopRuns(key, fetchCount);
     const sorted = [...entries].sort((a, b) => a.elapsedRealSec - b.elapsedRealSec);
-    this.cache.set(athleteId, sorted);
+    this.cache.set(key, sorted);
     return sorted.slice(0, maxItems);
   }
 
@@ -182,8 +219,11 @@ export class LeaderboardService {
       throw new Error('Digite um nome ou apelido com pelo menos 2 letras.');
     }
 
+    const trackId: TrackId = stats.trackId ?? 'alphaville';
+    const key = getLeaderboardKey(stats.athleteId, trackId);
+
     const record: NewLeaderboardRecord = {
-      athleteId: stats.athleteId,
+      athleteId: key,
       playerName,
       elapsedRealSec: Number(stats.elapsedRealSec.toFixed(2)),
       averagePaceSec: Math.round(stats.averagePaceSec ?? stats.targetPaceSec),
@@ -194,9 +234,9 @@ export class LeaderboardService {
 
     const savedEntryId = await this.repo.insertRun(record);
     setSavedPlayerName(playerName);
-    this.cache.delete(stats.athleteId);
+    this.cache.delete(key);
 
-    const topRuns = await this.getTopRuns(stats.athleteId, MAX_STORED_TOP, true);
+    const topRuns = await this.getTopRuns(stats.athleteId, MAX_STORED_TOP, true, trackId);
     const idx = topRuns.findIndex((item) => item.id === savedEntryId);
     return {
       savedEntryId,

@@ -18,7 +18,8 @@ Comunique-se sempre em **Português do Brasil**, de forma clara e direta.
   ```bash
   npm test && npm run build
   ```
-- **Deploy (`firestore:rules` + `hosting`):** `npm run deploy` — **nunca execute deploy automaticamente**, apenas quando o usuário solicitar explicitamente.
+- **Deploy produção (`firestore:rules` + `hosting`):** `npm run deploy` — **nunca execute deploy automaticamente**, apenas quando o usuário solicitar explicitamente.
+- **Deploy preview (Firebase Hosting Preview Channel, 30 dias, ranking isolado `preview__...`):** `npm run deploy:preview` — também só executar quando solicitado.
 
 ---
 

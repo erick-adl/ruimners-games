@@ -1,5 +1,10 @@
 import type { Athlete } from '../data/athletes';
 import { trackBoltCollected } from '../services/analytics';
+import type {
+  DuelPlayerState,
+  DuelRaceTelemetry,
+  DuelRole,
+} from '../services/multiplayer';
 import { GAME_CONFIG } from './config';
 import { GameInput } from './input';
 import { evaluateDynamicPaceEvent } from './paceDynamics';
@@ -8,15 +13,27 @@ import {
   createInitialPaceMeterState,
   stepPaceMeter,
 } from './paceMeter';
+import { createTrackById } from './parcaoTrack';
+import {
+  createInitialPedestrianState,
+  resolvePedestrianCollisions,
+  stepPedestrians,
+  type PedestrianState,
+} from './pedestrians';
 import {
   applyStrideImpulse,
   createInitialRunnerState,
   stepRunnerPhysics,
 } from './physics';
+import { computeDuelGapMeters, RemoteRunnerInterpolator } from './remoteRunner';
 import { WorldRenderer } from './renderer';
 import { soundManager, type FootstepSurface } from './sound';
 import type { SeasonTheme } from './themes';
-import { createAlphavilleTrack, resetTrackObstacles, type TrackData } from './track';
+import {
+  resetTrackObstacles,
+  shortestLoopDeltaS,
+  type TrackData,
+} from './track';
 import {
   checkMovingCarCollision,
   createInitialTrafficState,
@@ -32,6 +49,7 @@ import type {
   Particle,
   RaceStats,
   RunnerState,
+  TrackId,
 } from './types';
 
 export interface EngineCallbacks {
@@ -39,6 +57,15 @@ export interface EngineCallbacks {
   onFinish: (stats: RaceStats) => void;
   onGameOver: (stats: RaceStats) => void;
   onPauseChange: (paused: boolean) => void;
+}
+
+export interface DuelEngineOptions {
+  roomCode: string;
+  localRole: DuelRole;
+  opponentName: string;
+  opponentAthlete: Athlete;
+  onTelemetry: (telemetry: DuelRaceTelemetry, force?: boolean) => void;
+  onDuelGo: () => void;
 }
 
 /**
@@ -52,13 +79,21 @@ export class GameEngine {
   private input: GameInput;
   private callbacks: EngineCallbacks;
 
+  private trackId: TrackId = 'alphaville';
   private track: TrackData;
   private athlete: Athlete;
   private runner: RunnerState;
   private paceMeter: PaceMeterState;
   private traffic: TrafficState;
+  private pedestrians: PedestrianState;
   private activeTheme: SeasonTheme = 'default';
   private phase: GamePhase = 'ready';
+  private phaseBeforePause: 'ready' | 'running' = 'running';
+  private duelOptions: DuelEngineOptions | null = null;
+  private remoteRunner: RemoteRunnerInterpolator | null = null;
+  private duelCountdownSec = 0;
+  private lastCountdownDigit = 4;
+  private duelMenuOpen = false;
 
   private particles: Particle[] = [];
   private callouts: FloatingCallout[] = [];
@@ -75,6 +110,9 @@ export class GameEngine {
   private lastFootstepIndex = 0;
   private maxProgressReached = 0;
   private currentRunnerS = 0;
+  private lastLapS = 0;
+  private cumulativeS = 0;
+  private currentLap = 1;
   private currentStreet = 'R. Paraná';
   private effectiveTargetPaceSec = 311;
   private activePaceEventLabel: string | null = null;
@@ -99,10 +137,11 @@ export class GameEngine {
     this.input = input;
     this.callbacks = callbacks;
     this.athlete = initialAthlete;
-    this.track = createAlphavilleTrack();
+    this.track = createTrackById(this.trackId);
     this.runner = createInitialRunnerState(this.track);
     this.paceMeter = createInitialPaceMeterState();
     this.traffic = createInitialTrafficState();
+    this.pedestrians = createInitialPedestrianState(this.track, initialAthlete.difficulty);
     this.cameraX = this.runner.x;
     this.cameraY = this.runner.y;
 
@@ -111,24 +150,37 @@ export class GameEngine {
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
   }
 
-  public startRace(athlete: Athlete): void {
+  public startRace(athlete: Athlete, trackId: TrackId = this.trackId): void {
+    this.duelOptions = null;
+    this.remoteRunner = null;
+    this.duelCountdownSec = 0;
+    this.duelMenuOpen = false;
+
     this.athlete = athlete;
+    if (trackId !== this.trackId || this.track.id !== trackId) {
+      this.trackId = trackId;
+      this.track = createTrackById(trackId);
+    }
     resetTrackObstacles(this.track);
     this.runner = createInitialRunnerState(this.track);
     this.paceMeter = createInitialPaceMeterState();
     this.traffic = createInitialTrafficState();
+    this.pedestrians = createInitialPedestrianState(this.track, athlete.difficulty);
     this.particles = [];
     this.callouts = [];
     this.lastFootstepIndex = 0;
     this.maxProgressReached = 0;
     this.currentRunnerS = 0;
+    this.lastLapS = 0;
+    this.cumulativeS = 0;
+    this.currentLap = 1;
     this.currentStreet = this.track.points[this.track.startIndex].streetLabel;
     this.effectiveTargetPaceSec = athlete.targetPaceSecPerKm;
     this.activePaceEventLabel = null;
     this.activePaceEventKind = null;
     this.phase = 'ready';
-    this.cameraX = this.runner.x;
-    this.cameraY = this.runner.y - 40;
+    this.cameraX = this.runner.x + Math.cos(this.runner.headingAngle) * (this.track.isLoop ? 70 : 0);
+    this.cameraY = this.runner.y + Math.sin(this.runner.headingAngle) * (this.track.isLoop ? 70 : 40);
 
     soundManager.unlock();
     soundManager.startMusic(this.activeTheme);
@@ -140,20 +192,126 @@ export class GameEngine {
     this.startLoop();
   }
 
+  /**
+   * Inicia uma corrida online 1v1 com largada sincronizada (contagem regressiva 3..2..1..VAI!)
+   * e posicionamento lado a lado na linha de largada.
+   */
+  public startDuelRace(
+    athlete: Athlete,
+    trackId: TrackId,
+    duel: DuelEngineOptions,
+  ): void {
+    this.athlete = athlete;
+    if (trackId !== this.trackId || this.track.id !== trackId) {
+      this.trackId = trackId;
+      this.track = createTrackById(trackId);
+    }
+    resetTrackObstacles(this.track);
+    this.runner = createInitialRunnerState(this.track);
+
+    // Posiciona Host à esquerda (-26px) e Guest à direita (+26px) lado a lado na largada!
+    const startPt = this.track.points[this.track.startIndex];
+    const localLaneOffset = duel.localRole === 'host' ? -26 : 26;
+    const oppLaneOffset = -localLaneOffset;
+    this.runner.x = startPt.x + startPt.nx * localLaneOffset;
+    this.runner.y = startPt.y + startPt.ny * localLaneOffset;
+
+    const oppX = startPt.x + startPt.nx * oppLaneOffset;
+    const oppY = startPt.y + startPt.ny * oppLaneOffset;
+    this.remoteRunner = new RemoteRunnerInterpolator(
+      duel.opponentAthlete,
+      duel.opponentName,
+      oppX,
+      oppY,
+      this.runner.headingAngle,
+    );
+
+    this.duelOptions = duel;
+    this.duelCountdownSec = 3.2;
+    this.lastCountdownDigit = 4;
+    this.duelMenuOpen = false;
+
+    this.paceMeter = createInitialPaceMeterState();
+    this.traffic = createInitialTrafficState();
+    this.pedestrians = createInitialPedestrianState(this.track, athlete.difficulty);
+    this.particles = [];
+    this.callouts = [];
+    this.lastFootstepIndex = 0;
+    this.maxProgressReached = 0;
+    this.currentRunnerS = 0;
+    this.lastLapS = 0;
+    this.cumulativeS = 0;
+    this.currentLap = 1;
+    this.currentStreet = startPt.streetLabel;
+    this.effectiveTargetPaceSec = athlete.targetPaceSecPerKm;
+    this.activePaceEventLabel = null;
+    this.activePaceEventKind = null;
+    this.phase = 'countdown';
+    this.cameraX = this.runner.x + Math.cos(this.runner.headingAngle) * (this.track.isLoop ? 70 : 0);
+    this.cameraY = this.runner.y + Math.sin(this.runner.headingAngle) * (this.track.isLoop ? 70 : 40);
+
+    soundManager.unlock();
+    soundManager.startMusic(this.activeTheme);
+
+    this.input.reset();
+    this.input.setEnabled(true);
+    this.callbacks.onPauseChange(false);
+    this.emitHudSnapshot();
+    this.startLoop();
+
+    duel.onTelemetry(
+      {
+        x: this.runner.x,
+        y: this.runner.y,
+        headingAngle: this.runner.headingAngle,
+        speedMps: 0,
+        progress: 0,
+        currentLap: 1,
+        dashActive: false,
+        zone: 'warmup',
+        elapsedRealSec: 0,
+      },
+      true,
+    );
+  }
+
+  public updateRemoteRunner(remote: DuelPlayerState, opponentAthlete?: Athlete): void {
+    this.remoteRunner?.ingest(remote, opponentAthlete);
+  }
+
+  public isDuelMode(): boolean {
+    return this.duelOptions !== null;
+  }
+
+  public getCurrentRaceStats(completed: boolean): RaceStats {
+    return this.buildStats(completed);
+  }
+
   public stop(): void {
     this.input.setEnabled(false);
     this.stopLoop();
     soundManager.stopMusic();
+    this.duelOptions = null;
+    this.remoteRunner = null;
+    this.duelMenuOpen = false;
   }
 
-  public renderPreview(athlete: Athlete): void {
+  public renderPreview(athlete: Athlete, trackId: TrackId = this.trackId): void {
     this.athlete = athlete;
+    if (trackId !== this.trackId || this.track.id !== trackId) {
+      this.trackId = trackId;
+      this.track = createTrackById(trackId);
+    }
     this.runner = createInitialRunnerState(this.track);
     this.paceMeter = createInitialPaceMeterState();
     this.traffic = createInitialTrafficState();
+    this.pedestrians = createInitialPedestrianState(this.track, athlete.difficulty);
     this.currentRunnerS = 0;
-    this.cameraX = this.runner.x;
-    this.cameraY = this.runner.y - 40;
+    this.lastLapS = 0;
+    this.cumulativeS = 0;
+    this.currentLap = 1;
+    this.cameraX = this.runner.x + Math.cos(this.runner.headingAngle) * (this.track.isLoop ? 70 : 0);
+    this.cameraY = this.runner.y + Math.sin(this.runner.headingAngle) * (this.track.isLoop ? 70 : 40);
     this.renderFrame();
   }
 
@@ -185,13 +343,23 @@ export class GameEngine {
   }
 
   public togglePause(): void {
-    if (this.phase === 'running') {
+    // Em Duelo 1v1 online, abrir o menu não congela a corrida (apenas abre opções de Som/Touch/Abandonar)
+    if (this.duelOptions) {
+      if (this.phase === 'countdown' || this.phase === 'running') {
+        this.duelMenuOpen = !this.duelMenuOpen;
+        this.callbacks.onPauseChange(this.duelMenuOpen);
+      }
+      return;
+    }
+
+    if (this.phase === 'running' || this.phase === 'ready') {
+      this.phaseBeforePause = this.phase;
       this.phase = 'paused';
       soundManager.pauseMusic();
       this.callbacks.onPauseChange(true);
       this.emitHudSnapshot();
     } else if (this.phase === 'paused') {
-      this.phase = 'running';
+      this.phase = this.phaseBeforePause;
       this.lastFrameTs = performance.now();
       soundManager.resumeMusic();
       this.callbacks.onPauseChange(false);
@@ -253,18 +421,47 @@ export class GameEngine {
 
     this.animTimeSec += dt;
 
-    if (this.phase === 'running') {
+    if (this.phase === 'countdown') {
+      this.updateCountdown(dt);
+    } else if (this.phase === 'running') {
       this.updateRunning(dt);
     } else if (this.phase === 'ready') {
       // Câmera acompanha suavemente no ponto de largada enquanto aguarda a primeira passada
       this.updateCamera(dt);
     }
 
+    this.remoteRunner?.step(dt);
     this.updateEffects(dt);
     this.renderFrame();
 
     this.rafId = requestAnimationFrame(this.loop);
   };
+
+  private updateCountdown(dt: number): void {
+    this.duelCountdownSec = Math.max(0, this.duelCountdownSec - dt);
+    const digit = Math.ceil(this.duelCountdownSec);
+    if (digit < this.lastCountdownDigit && digit >= 1 && digit <= 3) {
+      this.lastCountdownDigit = digit;
+      soundManager.playCountdownBeep(false);
+    }
+
+    this.updateCamera(dt);
+
+    if (this.duelCountdownSec <= 0) {
+      this.phase = 'running';
+      soundManager.playCountdownBeep(true);
+      this.addCallout(this.runner.x, this.runner.y - 42, 'LARGOU! 🔥', '#c8ff00');
+      this.duelOptions?.onDuelGo();
+      this.emitHudSnapshot();
+      return;
+    }
+
+    this.hudSyncAccumulator += dt;
+    if (this.hudSyncAccumulator >= 0.05) {
+      this.hudSyncAccumulator = 0;
+      this.emitHudSnapshot();
+    }
+  }
 
   private updateRunning(dt: number): void {
     const dir = this.input.getDirection();
@@ -272,8 +469,38 @@ export class GameEngine {
     this.currentRunnerS = events.projection.s;
     this.currentStreet = events.projection.closestPoint.streetLabel;
 
+    // Progresso acumulado (linear em Alphaville; contínuo por voltas no circuito oval do Parcão!)
+    let overallProgress: number;
+    if (this.track.isLoop) {
+      const deltaS = shortestLoopDeltaS(this.lastLapS, events.projection.s, this.track.lapLengthPx);
+      this.lastLapS = events.projection.s;
+      this.cumulativeS = Math.max(0, this.cumulativeS + deltaS);
+      overallProgress = Math.max(0, Math.min(1, this.cumulativeS / this.track.totalLengthPx));
+
+      const nextLap = Math.min(
+        this.track.totalLaps,
+        Math.floor(this.cumulativeS / this.track.lapLengthPx) + 1,
+      );
+      if (nextLap > this.currentLap) {
+        this.currentLap = nextLap;
+        const isFinal = nextLap === this.track.totalLaps;
+        soundManager.playLapComplete(isFinal);
+        this.addCallout(
+          this.runner.x,
+          this.runner.y - 52,
+          isFinal
+            ? `🔥 ÚLTIMA VOLTA (${nextLap}/${this.track.totalLaps})!`
+            : `🏁 VOLTA ${nextLap}/${this.track.totalLaps}!`,
+          isFinal ? '#f97316' : '#c8ff00',
+        );
+      }
+    } else {
+      this.cumulativeS = events.projection.s;
+      overallProgress = events.projection.progress;
+    }
+
     // Avaliar trechos dinâmicos de pace (Subidinha / Progressivo conforme dificuldade do atleta)
-    const paceEvent = evaluateDynamicPaceEvent(this.athlete.difficulty, events.projection.progress);
+    const paceEvent = evaluateDynamicPaceEvent(this.athlete.difficulty, overallProgress);
     const prevEventLabel = this.activePaceEventLabel;
     this.effectiveTargetPaceSec = this.athlete.targetPaceSecPerKm + paceEvent.deltaSec;
     this.activePaceEventLabel = paceEvent.label;
@@ -288,41 +515,45 @@ export class GameEngine {
       );
     }
 
-    // Atualizar fluxo de carros (ultrapassagem por trás ajustada pela dificuldade + contra-mão + Trenó no natal)
-    const trafficAudio = stepTraffic(
-      this.traffic,
-      this.runner,
-      events.projection,
-      this.track,
-      this.paceMeter.elapsedRaceSec,
-      dt,
-      this.activeTheme,
-      Math.random,
-      this.athlete.difficulty,
-    );
+    // Fluxo da pista: carros em movimento em Alphaville | corredores e pets na calçada no Parcão
+    if (!this.track.isLoop) {
+      const trafficAudio = stepTraffic(
+        this.traffic,
+        this.runner,
+        events.projection,
+        this.track,
+        this.paceMeter.elapsedRaceSec,
+        dt,
+        this.activeTheme,
+        Math.random,
+        this.athlete.difficulty,
+      );
 
-    // Efeitos sonoros de trânsito (sinos do trenó, buzinadinha de proximidade + passagem Doppler)
-    if (trafficAudio.santaApproach) {
-      soundManager.playSantaSleighChime();
-    }
-    if (trafficAudio.horn) {
-      soundManager.playCarHorn();
-    }
-    if (trafficAudio.passByNear) {
-      soundManager.playCarPassBy('near');
-    }
-    if (trafficAudio.passByFar) {
-      soundManager.playCarPassBy('far');
-    }
-
-    // Rastro cintilante dourado atrás do Trenó do Papai Noel enquanto ele cruza a pista
-    const activeSanta = this.traffic.cars.find((c) => c.vehicleType === 'santa_sleigh');
-    if (activeSanta) {
-      this.santaSparkleTimer += dt;
-      if (this.santaSparkleTimer >= 0.045) {
-        this.santaSparkleTimer = 0;
-        this.spawnSantaSparkle(activeSanta.x, activeSanta.y, activeSanta.rotation);
+      // Efeitos sonoros de trânsito (sinos do trenó, buzinadinha de proximidade + passagem Doppler)
+      if (trafficAudio.santaApproach) {
+        soundManager.playSantaSleighChime();
       }
+      if (trafficAudio.horn) {
+        soundManager.playCarHorn();
+      }
+      if (trafficAudio.passByNear) {
+        soundManager.playCarPassBy('near');
+      }
+      if (trafficAudio.passByFar) {
+        soundManager.playCarPassBy('far');
+      }
+
+      // Rastro cintilante dourado atrás do Trenó do Papai Noel enquanto ele cruza a pista
+      const activeSanta = this.traffic.cars.find((c) => c.vehicleType === 'santa_sleigh');
+      if (activeSanta) {
+        this.santaSparkleTimer += dt;
+        if (this.santaSparkleTimer >= 0.045) {
+          this.santaSparkleTimer = 0;
+          this.spawnSantaSparkle(activeSanta.x, activeSanta.y, activeSanta.rotation);
+        }
+      }
+    } else {
+      stepPedestrians(this.pedestrians, this.track, dt);
     }
 
     const isGreenEclipseDash =
@@ -343,13 +574,13 @@ export class GameEngine {
       }
     }
 
-    if (events.projection.progress > this.maxProgressReached) {
-      this.maxProgressReached = events.projection.progress;
+    if (overallProgress > this.maxProgressReached) {
+      this.maxProgressReached = overallProgress;
     }
 
     // Feedback ao coletar o power-up Raio RUIMNERS! (No Padre Walker ativa o carrinho verde + NITRO!)
     if (events.collectedBolt) {
-      trackBoltCollected(this.athlete, this.activeTheme);
+      trackBoltCollected(this.athlete, this.activeTheme, this.trackId);
       if (this.athlete.dashVisual === 'green_eclipse') {
         soundManager.playNitroEngineDash();
         this.spawnNitroBurst(this.runner.x, this.runner.y);
@@ -374,25 +605,45 @@ export class GameEngine {
       }
     }
 
-    // Colisão com veículo em movimento vindo por trás -> Game Over imediato (escudo ativo durante o dash!)
-    const hitTrafficCar = isDashing ? null : checkMovingCarCollision(this.runner, this.traffic.cars);
-    if (hitTrafficCar) {
-      const hitSanta = hitTrafficCar.vehicleType === 'santa_sleigh';
-      this.spawnCarImpact(this.runner.x, this.runner.y);
-      this.addCallout(
-        this.runner.x,
-        this.runner.y - 42,
-        hitSanta ? 'HO-HO-OPS! 🎅' : 'ATROPELADO! 🚗',
-        hitSanta ? '#fbbf24' : '#ef4444',
+    // Colisões com agentes em movimento:
+    // - Alphaville: carros vindo por trás -> Game Over imediato (escudo ativo durante o dash!)
+    // - Parcão: corredores e pessoas com cachorro -> esbarrão que derruba pace (sem Game Over!)
+    if (!this.track.isLoop) {
+      const hitTrafficCar = isDashing ? null : checkMovingCarCollision(this.runner, this.traffic.cars);
+      if (hitTrafficCar) {
+        const hitSanta = hitTrafficCar.vehicleType === 'santa_sleigh';
+        this.spawnCarImpact(this.runner.x, this.runner.y);
+        this.addCallout(
+          this.runner.x,
+          this.runner.y - 42,
+          hitSanta ? 'HO-HO-OPS! 🎅' : 'ATROPELADO! 🚗',
+          hitSanta ? '#fbbf24' : '#ef4444',
+        );
+        soundManager.stopMusic();
+        soundManager.playGameOverSound();
+        this.paceMeter.gameOverReason = hitSanta ? 'hit_by_santa' : 'hit_by_car';
+        this.phase = 'gameover';
+        this.input.setEnabled(false);
+        this.emitHudSnapshot();
+        this.callbacks.onGameOver(this.buildStats(false));
+        return;
+      }
+    } else {
+      const npcCollision = resolvePedestrianCollisions(
+        this.runner,
+        this.pedestrians.npcs,
+        dt,
+        isDashing,
       );
-      soundManager.stopMusic();
-      soundManager.playGameOverSound();
-      this.paceMeter.gameOverReason = hitSanta ? 'hit_by_santa' : 'hit_by_car';
-      this.phase = 'gameover';
-      this.input.setEnabled(false);
-      this.emitHudSnapshot();
-      this.callbacks.onGameOver(this.buildStats(false));
-      return;
+      if (npcCollision.hitDog) {
+        soundManager.playDogBark();
+        this.spawnConeImpact(this.runner.x, this.runner.y);
+        this.addCallout(this.runner.x, this.runner.y - 40, '🐶 AU-AU! -PACE', '#fbbf24');
+      } else if (npcCollision.hitPedestrian) {
+        soundManager.playConeHit();
+        this.spawnConeImpact(this.runner.x, this.runner.y);
+        this.addCallout(this.runner.x, this.runner.y - 38, 'OPS! -PACE', '#38bdf8');
+      }
     }
 
     // Feedback visual e sonoro de obstáculos
@@ -441,8 +692,21 @@ export class GameEngine {
 
     this.updateCamera(dt);
 
-    // Checar conclusão do percurso (cruzou a linha de chegada)
-    if (events.projection.s >= this.track.totalLengthPx) {
+    // Envia telemetria em tempo real para a sala de duelo (com throttle interno de ~145ms)
+    this.duelOptions?.onTelemetry({
+      x: this.runner.x,
+      y: this.runner.y,
+      headingAngle: this.runner.headingAngle,
+      speedMps: this.runner.speedMps,
+      progress: this.maxProgressReached,
+      currentLap: this.currentLap,
+      dashActive: isDashing,
+      zone: this.paceMeter.zone,
+      elapsedRealSec: this.paceMeter.elapsedRaceSec,
+    });
+
+    // Checar conclusão do percurso (cruzou a linha de chegada / concluiu todas as voltas)
+    if (this.cumulativeS >= this.track.totalLengthPx) {
       this.phase = 'finished';
       this.input.setEnabled(false);
       soundManager.stopMusic();
@@ -472,8 +736,10 @@ export class GameEngine {
   }
 
   private updateCamera(dt: number): void {
-    const lookAheadX = Math.cos(this.runner.headingAngle) * 32;
-    const lookAheadY = Math.sin(this.runner.headingAngle) * 32 - 22;
+    const lookAheadDist = this.track.isLoop ? 82 : 32;
+    const northBias = this.track.isLoop ? 0 : -22;
+    const lookAheadX = Math.cos(this.runner.headingAngle) * lookAheadDist;
+    const lookAheadY = Math.sin(this.runner.headingAngle) * lookAheadDist + northBias;
     const targetX = this.runner.x + lookAheadX;
     const targetY = this.runner.y + lookAheadY;
 
@@ -516,6 +782,8 @@ export class GameEngine {
       zone: this.paceMeter.zone,
       theme: this.activeTheme,
       trafficCars: this.traffic.cars,
+      pedestrians: this.pedestrians.npcs,
+      remoteRunner: this.remoteRunner?.getRenderData() ?? null,
       particles: this.particles,
       callouts: this.callouts,
       timeSec: this.animTimeSec,
@@ -532,7 +800,28 @@ export class GameEngine {
       GAME_CONFIG.WARMUP_GRACE_SECONDS - this.paceMeter.elapsedRaceSec,
     );
 
+    const duelHud =
+      this.duelOptions && this.remoteRunner
+        ? (() => {
+            const opponentProgress = this.remoteRunner.getProgress();
+            const gapMeters = computeDuelGapMeters(
+              progress,
+              opponentProgress,
+              GAME_CONFIG.COURSE_DISTANCE_KM,
+            );
+            return {
+              roomCode: this.duelOptions.roomCode,
+              opponentName: this.remoteRunner.getPlayerName(),
+              opponentProgress,
+              gapMeters,
+              isLeading: gapMeters >= 0,
+              countdownRemainingSec: this.phase === 'countdown' ? this.duelCountdownSec : 0,
+            };
+          })()
+        : undefined;
+
     this.callbacks.onHudUpdate({
+      trackId: this.trackId,
       phase: this.phase,
       currentPaceSec: this.paceMeter.currentPaceSec,
       targetPaceSec: this.athlete.targetPaceSecPerKm,
@@ -545,6 +834,8 @@ export class GameEngine {
       distanceKm,
       courseDistanceKm: GAME_CONFIG.COURSE_DISTANCE_KM,
       progress,
+      currentLap: this.currentLap,
+      totalLaps: this.track.totalLaps,
       elapsedRealSec: this.paceMeter.elapsedRaceSec,
       inPuddle: this.runner.inPuddle,
       isOffRoad: this.runner.isOffRoad,
@@ -554,6 +845,7 @@ export class GameEngine {
       dashVisual: this.athlete.dashVisual,
       paceEventLabel: this.activePaceEventLabel,
       paceEventKind: this.activePaceEventKind,
+      duel: duelHud,
     });
   }
 
@@ -570,7 +862,15 @@ export class GameEngine {
         ? Math.round((this.paceMeter.timeInIdealSec / this.paceMeter.timeEvaluatedSec) * 100)
         : 0;
 
+    const totalBumps =
+      this.runner.coneHits +
+      this.runner.carHits +
+      this.runner.pedestrianHits +
+      this.runner.dogHits;
+
     return {
+      trackId: this.trackId,
+      trackName: this.track.name,
       athleteId: this.athlete.id,
       athleteName: `${this.athlete.name} (${this.athlete.nickname})`,
       targetPaceSec: this.athlete.targetPaceSecPerKm,
@@ -583,9 +883,10 @@ export class GameEngine {
       coneHits: this.runner.coneHits,
       puddleHits: this.runner.puddleHits,
       carHits: this.runner.carHits,
-      grade: completed
-        ? computeRaceGrade(timeInIdealPercent, this.runner.coneHits + this.runner.carHits)
-        : undefined,
+      pedestrianHits: this.runner.pedestrianHits,
+      dogHits: this.runner.dogHits,
+      totalLaps: this.track.totalLaps,
+      grade: completed ? computeRaceGrade(timeInIdealPercent, totalBumps) : undefined,
       gameOverReason: this.paceMeter.gameOverReason ?? undefined,
     };
   }

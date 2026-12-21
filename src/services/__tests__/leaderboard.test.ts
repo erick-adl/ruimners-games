@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { RaceStats } from '../../game/types';
 import {
   evaluateTop10Qualification,
+  getLeaderboardKey,
+  isPreviewEnvironment,
   LeaderboardService,
   sanitizePlayerName,
   type LeaderboardEntry,
@@ -11,6 +13,8 @@ import {
 
 function makeMockStats(overrides: Partial<RaceStats> = {}): RaceStats {
   return {
+    trackId: 'alphaville',
+    trackName: 'Alphaville Gravataí',
     athleteId: 'atleta-01',
     athleteName: 'Rafael Cunha (Pace Clássico)',
     targetPaceSec: 311,
@@ -23,6 +27,9 @@ function makeMockStats(overrides: Partial<RaceStats> = {}): RaceStats {
     coneHits: 0,
     puddleHits: 0,
     carHits: 0,
+    pedestrianHits: 0,
+    dogHits: 0,
+    totalLaps: 1,
     grade: 'S',
     ...overrides,
   };
@@ -189,5 +196,45 @@ describe('leaderboardService', () => {
       gapSeconds: 0,
       cutoffSec: null,
     });
+  });
+
+  it('separa rankings de Alphaville (compatível com dados atuais) e Parcão de Gravataí', async () => {
+    expect(getLeaderboardKey('atleta-01', 'alphaville')).toBe('atleta-01');
+    expect(getLeaderboardKey('atleta-01', 'parcao')).toBe('atleta-01__parcao');
+
+    const store: LeaderboardEntry[] = [];
+    const repo: LeaderboardRepository = {
+      fetchTopRuns: async (key, max) =>
+        store
+          .filter((item) => item.athleteId === key)
+          .sort((a, b) => a.elapsedRealSec - b.elapsedRealSec)
+          .slice(0, max),
+      insertRun: async (record) => {
+        const id = `run-${store.length + 1}`;
+        store.push({ id, ...record });
+        return id;
+      },
+    };
+
+    const service = new LeaderboardService(repo);
+    await service.saveRun('Erick', makeMockStats({ trackId: 'alphaville', elapsedRealSec: 61.2 }));
+    await service.saveRun('Ana', makeMockStats({ trackId: 'parcao', elapsedRealSec: 63.4 }));
+
+    const alphaTop = await service.getTopRuns('atleta-01', 10, true, 'alphaville');
+    const parcaoTop = await service.getTopRuns('atleta-01', 10, true, 'parcao');
+
+    expect(alphaTop.map((r) => r.playerName)).toEqual(['Erick']);
+    expect(parcaoTop.map((r) => r.playerName)).toEqual(['Ana']);
+  });
+
+  it('detecta ambiente de preview do Firebase e isola as chaves de ranking da produção', () => {
+    expect(isPreviewEnvironment('ruimners-games--preview-ab12cd34.web.app', '')).toBe(true);
+    expect(isPreviewEnvironment('localhost', '?preview=1')).toBe(true);
+    expect(isPreviewEnvironment('ruimners-games.web.app', '')).toBe(false);
+    expect(isPreviewEnvironment('localhost', '')).toBe(false);
+
+    expect(getLeaderboardKey('atleta-01', 'alphaville', true)).toBe('preview__atleta-01');
+    expect(getLeaderboardKey('atleta-01', 'parcao', true)).toBe('preview__atleta-01__parcao');
+    expect(getLeaderboardKey('atleta-01', 'parcao', false)).toBe('atleta-01__parcao');
   });
 });

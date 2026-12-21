@@ -1,8 +1,9 @@
 import { ATHLETE_TRAITS, type Athlete } from '../data/athletes';
+import { getTrackDefinition, TRACKS, type TrackDefinition } from '../data/tracks';
 import { computePaceGaugeGeometry } from '../game/paceDynamics';
 import { computeIdealTapIntervalSec, formatClock, formatPace } from '../game/physics';
 import { soundManager } from '../game/sound';
-import type { HudSnapshot, RaceStats } from '../game/types';
+import type { HudSnapshot, RaceStats, TrackId } from '../game/types';
 import { trackLeaderboardSave } from '../services/analytics';
 import {
   evaluateTop10Qualification,
@@ -10,13 +11,33 @@ import {
   leaderboardService,
   type LeaderboardEntry,
 } from '../services/leaderboard';
+import { buildDuelSummary } from '../services/duelSummary';
+import {
+  buildRoomInviteUrl,
+  type DuelAthleteMode,
+  type DuelPlayerState,
+  type DuelRole,
+  type DuelSnapshot,
+} from '../services/multiplayer';
 
 export interface ScreenCallbacks {
   onSelectAthlete: (athlete: Athlete) => void;
+  onSelectTrack: (track: TrackDefinition) => void;
   onStartRace: () => void;
   onRetryRace: () => void;
   onReturnToMenu: () => void;
+  onReturnToTrackSelect: () => void;
   onTogglePause: () => void;
+  onCreateDuelRoom: (options: {
+    rawPlayerName: string;
+    athleteMode: DuelAthleteMode;
+  }) => Promise<void>;
+  onJoinDuelRoom: (options: { rawCode: string; rawPlayerName: string }) => Promise<void>;
+  onDuelChangeAthlete: (athleteId: string) => void;
+  onDuelStartMatch: () => Promise<void>;
+  onDuelRematch: () => Promise<void>;
+  onDuelForfeit: () => void;
+  onDuelLeaveRoom: () => void;
 }
 
 function getEl<T extends HTMLElement>(id: string): T {
@@ -28,6 +49,10 @@ function getEl<T extends HTMLElement>(id: string): T {
 export class GameUI {
   private screenLanding = getEl<HTMLElement>('screen-landing');
   private screenSelect = getEl<HTMLElement>('screen-select');
+  private screenTrackSelect = getEl<HTMLElement>('screen-track-select');
+  private screenDuelEntry = getEl<HTMLElement>('screen-duel-entry');
+  private screenDuelLobby = getEl<HTMLElement>('screen-duel-lobby');
+  private screenDuelResult = getEl<HTMLElement>('screen-duel-result');
   private hudOverlay = getEl<HTMLElement>('hud-overlay');
   private screenFinish = getEl<HTMLElement>('screen-finish');
   private screenGameOver = getEl<HTMLElement>('screen-gameover');
@@ -52,6 +77,8 @@ export class GameUI {
   private athleteDetails = getEl<HTMLElement>('athlete-details');
   private btnFlipToRanking = getEl<HTMLButtonElement>('btn-flip-to-ranking');
   private btnFlipToDetails = getEl<HTMLButtonElement>('btn-flip-to-details');
+  private selectRankingBack = getEl<HTMLElement>('select-ranking-back');
+  private selectRankingTabs = getEl<HTMLElement>('select-ranking-tabs');
   private selectRankingTitle = getEl<HTMLElement>('select-ranking-title');
   private selectTop3List = getEl<HTMLElement>('select-top3-list');
   private selectAthleteName = getEl<HTMLElement>('select-athlete-name');
@@ -62,12 +89,107 @@ export class GameUI {
   private selectAthleteTrait = getEl<HTMLElement>('select-athlete-trait');
   private selectAthleteDesc = getEl<HTMLElement>('select-athlete-desc');
   private selectAthletePrs = getEl<HTMLElement>('select-athlete-prs');
+  private btnChooseTrack = getEl<HTMLButtonElement>('btn-choose-track');
+  private btnSelectJoinDuel = getEl<HTMLButtonElement>('btn-select-join-duel');
+
+  // Seleção de Pista
+  private btnBackAthlete = getEl<HTMLButtonElement>('btn-back-athlete');
+  private btnTrackMute = getEl<HTMLButtonElement>('btn-track-mute');
+  private trackCounter = getEl<HTMLElement>('track-counter');
+  private trackAthleteSummary = getEl<HTMLElement>('track-athlete-summary');
+  private btnTrackPrev = getEl<HTMLButtonElement>('btn-track-prev');
+  private btnTrackNext = getEl<HTMLButtonElement>('btn-track-next');
+  private trackPortraitBox = getEl<HTMLElement>('track-portrait-box');
+  private trackPortraitStack = getEl<HTMLElement>('track-portrait-stack');
+  private trackBadgeNumber = getEl<HTMLElement>('track-badge-number');
+  private trackBadgeTag = getEl<HTMLElement>('track-badge-tag');
+  private trackBadgeNew = getEl<HTMLElement>('track-badge-new');
+  private trackDots = getEl<HTMLElement>('track-dots');
+  private trackFlipCard = getEl<HTMLElement>('track-flip-card');
+  private trackDetails = getEl<HTMLElement>('track-details');
+  private btnTrackFlipToRanking = getEl<HTMLButtonElement>('btn-track-flip-to-ranking');
+  private btnTrackFlipToDetails = getEl<HTMLButtonElement>('btn-track-flip-to-details');
+  private trackRankingKicker = getEl<HTMLElement>('track-ranking-kicker');
+  private trackRankingTitle = getEl<HTMLElement>('track-ranking-title');
+  private trackTop3List = getEl<HTMLElement>('track-top3-list');
+  private selectTrackName = getEl<HTMLElement>('select-track-name');
+  private selectTrackSubtitle = getEl<HTMLElement>('select-track-subtitle');
+  private selectTrackDistance = getEl<HTMLElement>('select-track-distance');
+  private selectTrackFormat = getEl<HTMLElement>('select-track-format');
+  private selectTrackChallenge = getEl<HTMLElement>('select-track-challenge');
+  private selectTrackFeature = getEl<HTMLElement>('select-track-feature');
+  private selectTrackDesc = getEl<HTMLElement>('select-track-desc');
+  private selectTrackHighlights = getEl<HTMLElement>('select-track-highlights');
   private btnStartRace = getEl<HTMLButtonElement>('btn-start-race');
+  private btnOpenCreateDuel = getEl<HTMLButtonElement>('btn-open-create-duel');
+  private btnOpenJoinDuel = getEl<HTMLButtonElement>('btn-open-join-duel');
+
+  // Duelo 1v1 — Entrada (Criar / Entrar)
+  private btnDuelEntryBack = getEl<HTMLButtonElement>('btn-duel-entry-back');
+  private duelEntryTitle = getEl<HTMLElement>('duel-entry-title');
+  private duelEntrySubtitle = getEl<HTMLElement>('duel-entry-subtitle');
+  private duelEntryContext = getEl<HTMLElement>('duel-entry-context');
+  private duelEntryContextText = getEl<HTMLElement>('duel-entry-context-text');
+  private duelEntryForm = getEl<HTMLFormElement>('duel-entry-form');
+  private duelCodeField = getEl<HTMLElement>('duel-code-field');
+  private duelCodeInput = getEl<HTMLInputElement>('duel-code-input');
+  private duelNameInput = getEl<HTMLInputElement>('duel-name-input');
+  private duelModeField = getEl<HTMLElement>('duel-mode-field');
+  private btnDuelModeSame = getEl<HTMLButtonElement>('btn-duel-mode-same');
+  private btnDuelModeFree = getEl<HTMLButtonElement>('btn-duel-mode-free');
+  private duelEntryError = getEl<HTMLElement>('duel-entry-error');
+  private btnDuelEntrySubmit = getEl<HTMLButtonElement>('btn-duel-entry-submit');
+
+  // Duelo 1v1 — Lobby Ao Vivo
+  private btnDuelLobbyLeave = getEl<HTMLButtonElement>('btn-duel-lobby-leave');
+  private duelLobbyCode = getEl<HTMLElement>('duel-lobby-code');
+  private btnDuelCopyCode = getEl<HTMLButtonElement>('btn-duel-copy-code');
+  private btnDuelShareLink = getEl<HTMLButtonElement>('btn-duel-share-link');
+  private duelShareFeedback = getEl<HTMLElement>('duel-share-feedback');
+  private duelLobbyTrack = getEl<HTMLElement>('duel-lobby-track');
+  private duelLobbyMode = getEl<HTMLElement>('duel-lobby-mode');
+  private duelCardGuest = getEl<HTMLElement>('duel-card-guest');
+  private duelHostName = getEl<HTMLElement>('duel-host-name');
+  private duelHostAthlete = getEl<HTMLElement>('duel-host-athlete');
+  private duelHostStatus = getEl<HTMLElement>('duel-host-status');
+  private duelGuestName = getEl<HTMLElement>('duel-guest-name');
+  private duelGuestAthlete = getEl<HTMLElement>('duel-guest-athlete');
+  private duelGuestStatus = getEl<HTMLElement>('duel-guest-status');
+  private duelFreePicker = getEl<HTMLElement>('duel-free-picker');
+  private duelAthleteSelect = getEl<HTMLSelectElement>('duel-athlete-select');
+  private duelLobbyStatus = getEl<HTMLElement>('duel-lobby-status');
+  private btnDuelStart = getEl<HTMLButtonElement>('btn-duel-start');
+
+  // Duelo 1v1 — Resultado & Revanche
+  private duelResultTrack = getEl<HTMLElement>('duel-result-track');
+  private duelResultBadge = getEl<HTMLElement>('duel-result-badge');
+  private duelResultHeadline = getEl<HTMLElement>('duel-result-headline');
+  private duelResultSubtitle = getEl<HTMLElement>('duel-result-subtitle');
+  private duelResWinner = getEl<HTMLElement>('duel-res-winner');
+  private duelResWinnerName = getEl<HTMLElement>('duel-res-winner-name');
+  private duelResWinnerAthlete = getEl<HTMLElement>('duel-res-winner-athlete');
+  private duelResWinnerTime = getEl<HTMLElement>('duel-res-winner-time');
+  private duelResWinnerMeta = getEl<HTMLElement>('duel-res-winner-meta');
+  private duelResLoser = getEl<HTMLElement>('duel-res-loser');
+  private duelResLoserTag = getEl<HTMLElement>('duel-res-loser-tag');
+  private duelResLoserName = getEl<HTMLElement>('duel-res-loser-name');
+  private duelResLoserAthlete = getEl<HTMLElement>('duel-res-loser-athlete');
+  private duelResLoserTime = getEl<HTMLElement>('duel-res-loser-time');
+  private duelResLoserMeta = getEl<HTMLElement>('duel-res-loser-meta');
+  private btnDuelShareResult = getEl<HTMLButtonElement>('btn-duel-share-result');
+  private duelResultShareFeedback = getEl<HTMLElement>('duel-result-share-feedback');
+  private btnDuelRematch = getEl<HTMLButtonElement>('btn-duel-rematch');
+  private btnDuelExit = getEl<HTMLButtonElement>('btn-duel-exit');
 
   // HUD
   private hudDistance = getEl<HTMLElement>('hud-distance');
+  private hudLapBadge = getEl<HTMLElement>('hud-lap-badge');
   private hudClock = getEl<HTMLElement>('hud-clock');
   private hudProgressFill = getEl<HTMLElement>('hud-progress-fill');
+  private hudOpponentMarker = getEl<HTMLElement>('hud-opponent-marker');
+  private hudDuelPill = getEl<HTMLElement>('hud-duel-pill');
+  private hudCountdown = getEl<HTMLElement>('hud-countdown');
+  private hudCountdownDigit = getEl<HTMLElement>('hud-countdown-digit');
   private hudPaceValue = getEl<HTMLElement>('hud-pace-value');
   private hudPaceTarget = getEl<HTMLElement>('hud-pace-target');
   private hudCadenceDot = getEl<HTMLElement>('hud-cadence-dot');
@@ -78,7 +200,6 @@ export class GameUI {
   private hudZoneStatus = getEl<HTMLElement>('hud-zone-status');
   private hudHealthPct = getEl<HTMLElement>('hud-health-pct');
   private hudHealthFill = getEl<HTMLElement>('hud-health-fill');
-  private hudSurfaceHint = getEl<HTMLElement>('hud-surface-hint');
   private hudReadyBanner = getEl<HTMLElement>('hud-ready-banner');
   private hudPauseModal = getEl<HTMLElement>('hud-pause-modal');
   private mobileControls = getEl<HTMLElement>('mobile-controls');
@@ -89,16 +210,20 @@ export class GameUI {
   private btnToggleTouch = getEl<HTMLButtonElement>('btn-toggle-touch');
   private btnResume = getEl<HTMLButtonElement>('btn-resume');
   private btnPauseRestart = getEl<HTMLButtonElement>('btn-pause-restart');
+  private btnPauseTrack = getEl<HTMLButtonElement>('btn-pause-track');
   private btnPauseMenu = getEl<HTMLButtonElement>('btn-pause-menu');
+  private btnPauseForfeit = getEl<HTMLButtonElement>('btn-pause-forfeit');
 
   // Finish
   private finishAthlete = getEl<HTMLElement>('finish-athlete');
+  private finishTrackSubtitle = getEl<HTMLElement>('finish-track-subtitle');
   private finishGrade = getEl<HTMLElement>('finish-grade');
   private finishAvgPace = getEl<HTMLElement>('finish-avg-pace');
   private finishTargetPace = getEl<HTMLElement>('finish-target-pace');
   private finishIdealPct = getEl<HTMLElement>('finish-ideal-pct');
   private finishTime = getEl<HTMLElement>('finish-time');
   private finishStrides = getEl<HTMLElement>('finish-strides');
+  private finishObstaclesLabel = getEl<HTMLElement>('finish-obstacles-label');
   private finishObstacles = getEl<HTMLElement>('finish-obstacles');
   private finishSaveForm = getEl<HTMLFormElement>('finish-save-form');
   private finishSaveLabel = getEl<HTMLElement>('finish-save-label');
@@ -109,6 +234,7 @@ export class GameUI {
   private finishRankingTitle = getEl<HTMLElement>('finish-ranking-title');
   private finishTop10List = getEl<HTMLElement>('finish-top10-list');
   private btnFinishRetry = getEl<HTMLButtonElement>('btn-finish-retry');
+  private btnFinishTrack = getEl<HTMLButtonElement>('btn-finish-track');
   private btnFinishMenu = getEl<HTMLButtonElement>('btn-finish-menu');
 
   // Game Over
@@ -119,19 +245,33 @@ export class GameUI {
   private gameoverTargetPace = getEl<HTMLElement>('gameover-target-pace');
   private gameoverIdealPct = getEl<HTMLElement>('gameover-ideal-pct');
   private btnGameoverRetry = getEl<HTMLButtonElement>('btn-gameover-retry');
+  private btnGameoverTrack = getEl<HTMLButtonElement>('btn-gameover-track');
   private btnGameoverMenu = getEl<HTMLButtonElement>('btn-gameover-menu');
 
   private athletes: Athlete[];
   private selectedIndex: number;
+  private tracks: TrackDefinition[] = TRACKS;
+  private selectedTrackIndex = 0;
+  private rankingTrackIndex = 0;
   private callbacks: ScreenCallbacks;
   private touchControlsVisible: boolean;
   private lastCadenceKey: string | null = null;
   private swipeStartX: number | null = null;
+  private trackSwipeStartX: number | null = null;
+  private rankingSwipeStart: { x: number; y: number } | null = null;
   private portraitSlides: HTMLElement[] = [];
+  private trackSlides: HTMLElement[] = [];
   private lastFinishedStats: RaceStats | null = null;
   private scoreSavedForCurrentRun = false;
   private selectTop3RequestToken = 0;
+  private trackTop3RequestToken = 0;
   private finishTop10RequestToken = 0;
+  private duelEntryMode: 'create' | 'join' = 'create';
+  private duelEntryReturnTo: 'select' | 'track' = 'track';
+  private duelAthleteMode: DuelAthleteMode = 'same';
+  private activeLobbyCode = '';
+  private pendingInviteCode: string | null = null;
+  private lastDuelShareText = '';
 
   constructor(athletes: Athlete[], initialAthlete: Athlete, callbacks: ScreenCallbacks) {
     this.athletes = athletes;
@@ -145,10 +285,16 @@ export class GameUI {
     this.applyTouchControlsVisibility();
 
     this.initPortraitStack();
+    this.initTrackStack();
+    this.initDuelAthleteSelect();
     this.renderCarousel(false);
+    this.renderTrackCarousel(false);
     this.syncMuteButtons();
     this.bindButtons();
     this.bindCarouselInteractions();
+    this.bindTrackCarouselInteractions();
+    this.bindRankingSwipeInteractions();
+    this.renderSelectRankingTabs();
 
     // Se detectar primeiro toque em qualquer lugar, habilita controles mobile automaticamente
     window.addEventListener(
@@ -171,12 +317,25 @@ export class GameUI {
     };
   }
 
-  public showLandingScreen(): void {
-    this.screenLanding.classList.remove('hidden');
+  private hideAllScreens(): void {
+    this.screenLanding.classList.add('hidden');
     this.screenSelect.classList.add('hidden');
+    this.screenTrackSelect.classList.add('hidden');
+    this.screenDuelEntry.classList.add('hidden');
+    this.screenDuelLobby.classList.add('hidden');
+    this.screenDuelResult.classList.add('hidden');
     this.hudOverlay.classList.add('hidden');
     this.screenFinish.classList.add('hidden');
     this.screenGameOver.classList.add('hidden');
+  }
+
+  public setPendingInviteCode(code: string | null): void {
+    this.pendingInviteCode = code;
+  }
+
+  public showLandingScreen(): void {
+    this.hideAllScreens();
+    this.screenLanding.classList.remove('hidden');
   }
 
   public setLandingLoadingProgress(loaded: number, total: number): void {
@@ -185,7 +344,7 @@ export class GameUI {
     this.landingLoaderPct.textContent = `${pct}%`;
 
     if (total > 0 && loaded < total) {
-      this.landingLoaderText.textContent = `Carregando atletas (${loaded}/${total})...`;
+      this.landingLoaderText.textContent = `Carregando atletas e pistas (${loaded}/${total})...`;
       this.landingLoader.classList.remove('hidden');
       this.btnLandingPlay.classList.add('hidden');
       this.btnLandingPlay.disabled = true;
@@ -198,19 +357,229 @@ export class GameUI {
   }
 
   public showSelectScreen(): void {
-    this.screenLanding.classList.add('hidden');
+    this.hideAllScreens();
     this.screenSelect.classList.remove('hidden');
-    this.hudOverlay.classList.add('hidden');
-    this.screenFinish.classList.add('hidden');
-    this.screenGameOver.classList.add('hidden');
+  }
+
+  public showTrackSelectScreen(): void {
+    this.hideAllScreens();
+    this.screenTrackSelect.classList.remove('hidden');
+    this.trackFlipCard.classList.remove('is-flipped');
+    this.renderTrackCarousel(false);
+  }
+
+  public showDuelEntryScreen(
+    mode: 'create' | 'join',
+    returnTo: 'select' | 'track' = 'track',
+    prefillCode = '',
+  ): void {
+    this.duelEntryMode = mode;
+    this.duelEntryReturnTo = returnTo;
+    this.hideAllScreens();
+    this.screenDuelEntry.classList.remove('hidden');
+
+    const athlete = this.athletes[this.selectedIndex];
+    const track = this.tracks[this.selectedTrackIndex];
+    this.duelNameInput.value = this.duelNameInput.value || getSavedPlayerName();
+    this.duelEntryError.classList.add('hidden');
+    this.duelEntryError.textContent = '';
+    this.btnDuelEntrySubmit.disabled = false;
+
+    if (mode === 'create') {
+      this.duelEntryTitle.textContent = 'Desafiar Amigo (1v1)';
+      this.duelEntrySubtitle.textContent =
+        'Crie uma sala e envie o link ou código para correrem ao vivo lado a lado!';
+      this.duelEntryContext.classList.remove('hidden');
+      this.duelEntryContextText.textContent = `${track.name} • ${athlete.name} (${formatPace(athlete.targetPaceSecPerKm)}/km)`;
+      this.duelCodeField.classList.add('hidden');
+      this.duelModeField.classList.remove('hidden');
+      this.btnDuelEntrySubmit.textContent = 'GERAR SALA 1v1';
+    } else {
+      this.duelEntryTitle.textContent = 'Entrar em Sala 1v1';
+      this.duelEntrySubtitle.textContent =
+        'Digite o código de 5 caracteres enviado pelo seu amigo para aceitar o desafio!';
+      this.duelEntryContext.classList.add('hidden');
+      this.duelCodeField.classList.remove('hidden');
+      this.duelModeField.classList.add('hidden');
+      if (prefillCode) {
+        this.duelCodeInput.value = prefillCode.toUpperCase();
+      }
+      this.btnDuelEntrySubmit.textContent = 'ENTRAR NA SALA';
+    }
+  }
+
+  public showDuelLobbyScreen(snap: DuelSnapshot, localRole: DuelRole): void {
+    const room = snap.room;
+    if (!room) return;
+    this.hideAllScreens();
+    this.screenDuelLobby.classList.remove('hidden');
+
+    this.activeLobbyCode = room.code;
+    this.duelLobbyCode.textContent = room.code;
+    const trackDef = getTrackDefinition(room.trackId);
+    this.duelLobbyTrack.textContent = `📍 ${trackDef.name} (${trackDef.formatLabel})`;
+    this.duelLobbyMode.textContent =
+      room.athleteMode === 'same' ? '⚖️ Mesmo Atleta' : '🎭 Atleta Livre';
+
+    const formatAthleteShort = (athleteId: string): string => {
+      const a = this.athletes.find((item) => item.id === athleteId);
+      return a ? `${a.name} • ${formatPace(a.targetPaceSecPerKm)}/km` : athleteId;
+    };
+
+    if (snap.host) {
+      this.duelHostName.textContent =
+        localRole === 'host' ? `${snap.host.playerName} (Você)` : snap.host.playerName;
+      this.duelHostAthlete.textContent = formatAthleteShort(snap.host.athleteId);
+      this.duelHostStatus.textContent = '✅ Pronto';
+      this.duelHostStatus.className = 'duel-player-card__status duel-player-card__status--ready';
+    }
+
+    if (snap.guest) {
+      this.duelCardGuest.classList.remove('duel-player-card--waiting');
+      this.duelGuestName.textContent =
+        localRole === 'guest' ? `${snap.guest.playerName} (Você)` : snap.guest.playerName;
+      this.duelGuestAthlete.textContent = formatAthleteShort(snap.guest.athleteId);
+      this.duelGuestStatus.textContent = '✅ Pronto';
+      this.duelGuestStatus.className = 'duel-player-card__status duel-player-card__status--ready';
+    } else {
+      this.duelCardGuest.classList.add('duel-player-card--waiting');
+      this.duelGuestName.textContent = 'Aguardando...';
+      this.duelGuestAthlete.textContent = 'Envie o código ou convite';
+      this.duelGuestStatus.textContent = '⏳ Esperando';
+      this.duelGuestStatus.className = 'duel-player-card__status';
+    }
+
+    // No modo Atleta Livre, permite trocar de atleta direto no lobby
+    const localPlayer = localRole === 'host' ? snap.host : snap.guest;
+    if (room.athleteMode === 'free' && localPlayer) {
+      this.duelFreePicker.classList.remove('hidden');
+      this.duelAthleteSelect.value = localPlayer.athleteId;
+    } else {
+      this.duelFreePicker.classList.add('hidden');
+    }
+
+    if (localRole === 'host') {
+      this.btnDuelStart.classList.remove('hidden');
+      if (snap.guest) {
+        this.btnDuelStart.disabled = false;
+        this.btnDuelStart.textContent = '🔥 INICIAR DUELO!';
+        this.duelLobbyStatus.textContent = `${snap.guest.playerName} entrou na sala! Clique para largarem juntos.`;
+      } else {
+        this.btnDuelStart.disabled = true;
+        this.btnDuelStart.textContent = 'AGUARDANDO AMIGO...';
+        this.duelLobbyStatus.textContent = 'Envie o convite acima para seu amigo entrar na sala!';
+      }
+    } else {
+      this.btnDuelStart.classList.add('hidden');
+      this.duelLobbyStatus.textContent = `Conectado na sala! Aguardando ${snap.host?.playerName ?? 'o desafiante'} dar a largada...`;
+    }
+  }
+
+  public showDuelResultScreen(
+    snap: DuelSnapshot,
+    localRole: DuelRole,
+    fallbackLocalStats?: RaceStats,
+  ): void {
+    const room = snap.room;
+    if (!room) return;
+    this.hideAllScreens();
+    this.screenDuelResult.classList.remove('hidden');
+
+    const trackDef = getTrackDefinition(room.trackId);
+    const summary = buildDuelSummary(
+      snap,
+      localRole,
+      trackDef.name,
+      globalThis.window?.location?.origin ?? 'https://ruimners-games.web.app',
+    );
+    this.lastDuelShareText = summary.shareText;
+    this.duelResultShareFeedback.classList.add('hidden');
+
+    this.duelResultTrack.textContent = `📍 ${trackDef.name}`;
+    this.duelResultBadge.textContent = summary.perspectiveBadge;
+    this.duelResultBadge.className = `result-badge ${summary.iWon ? 'result-badge--win' : 'result-badge--loss'}`;
+    this.duelResultHeadline.textContent = `🏆 ${summary.headline}`;
+    this.duelResultSubtitle.textContent = summary.banterLine;
+
+    const getAthleteName = (athleteId?: string): string => {
+      if (!athleteId) return '';
+      const a = this.athletes.find((item) => item.id === athleteId);
+      return a ? `#${a.number} ${a.name}` : athleteId;
+    };
+
+    const fillCard = (
+      cardEl: HTMLElement,
+      nameEl: HTMLElement,
+      athleteEl: HTMLElement,
+      timeEl: HTMLElement,
+      metaEl: HTMLElement,
+      player: DuelPlayerState | null,
+      isWinner: boolean,
+      fallback?: RaceStats,
+    ) => {
+      cardEl.classList.toggle('duel-res-card--winner', isWinner);
+      nameEl.textContent = player?.playerName ?? 'Corredor';
+      athleteEl.textContent = getAthleteName(player?.athleteId ?? fallback?.athleteId);
+
+      const state = player?.state;
+      const elapsed = player?.elapsedRealSec ?? fallback?.elapsedRealSec ?? 0;
+      const avgPace = player?.averagePaceSec ?? fallback?.averagePaceSec ?? null;
+      const idealPct = player?.timeInIdealPercent ?? fallback?.timeInIdealPercent ?? 0;
+      const grade = player?.grade ?? fallback?.grade;
+
+      if (state === 'dnf') {
+        timeEl.textContent = 'DNF';
+        metaEl.textContent = `${Math.round((player?.progress ?? 0) * 100)}% do percurso`;
+      } else if (state === 'finished' || (isWinner && room.winnerReason === 'finish')) {
+        timeEl.textContent = formatClock(elapsed, 2);
+        metaEl.textContent = `${formatPace(avgPace)}/km • ${idealPct}%${grade ? ` • Nota ${grade}` : ''}`;
+      } else {
+        timeEl.textContent = `${Math.round((player?.progress ?? 0) * 100)}%`;
+        metaEl.textContent = elapsed > 0 ? `Tempo: ${formatClock(elapsed, 1)}` : 'Em corrida';
+      }
+    };
+
+    const winnerFallback = summary.iWon ? fallbackLocalStats : undefined;
+    const loserFallback = !summary.iWon ? fallbackLocalStats : undefined;
+
+    this.duelResLoserTag.textContent =
+      summary.loserPlayer?.state === 'dnf' ? '💀 DNF' : '🥈 2º LUGAR';
+
+    fillCard(
+      this.duelResWinner,
+      this.duelResWinnerName,
+      this.duelResWinnerAthlete,
+      this.duelResWinnerTime,
+      this.duelResWinnerMeta,
+      summary.winnerPlayer,
+      true,
+      winnerFallback,
+    );
+    fillCard(
+      this.duelResLoser,
+      this.duelResLoserName,
+      this.duelResLoserAthlete,
+      this.duelResLoserTime,
+      this.duelResLoserMeta,
+      summary.loserPlayer,
+      false,
+      loserFallback,
+    );
+
+    this.btnDuelRematch.disabled = false;
+    this.btnDuelRematch.textContent = '🔥 REVANCHE!';
+  }
+
+  public setPauseModalDuelMode(isDuel: boolean): void {
+    this.btnPauseRestart.classList.toggle('hidden', isDuel);
+    this.btnPauseTrack.classList.toggle('hidden', isDuel);
+    this.btnPauseMenu.classList.toggle('hidden', isDuel);
+    this.btnPauseForfeit.classList.toggle('hidden', !isDuel);
   }
 
   public showHud(): void {
-    this.screenLanding.classList.add('hidden');
-    this.screenSelect.classList.add('hidden');
+    this.hideAllScreens();
     this.hudOverlay.classList.remove('hidden');
-    this.screenFinish.classList.add('hidden');
-    this.screenGameOver.classList.add('hidden');
     this.hudPauseModal.classList.add('hidden');
   }
 
@@ -220,6 +589,12 @@ export class GameUI {
 
   public updateHud(snapshot: HudSnapshot): void {
     this.hudDistance.textContent = `${snapshot.distanceKm.toFixed(2)} / ${snapshot.courseDistanceKm.toFixed(2)} km`;
+    if (snapshot.totalLaps > 1) {
+      this.hudLapBadge.textContent = `VOLTA ${snapshot.currentLap}/${snapshot.totalLaps}`;
+      this.hudLapBadge.classList.remove('hidden');
+    } else {
+      this.hudLapBadge.classList.add('hidden');
+    }
     this.hudClock.textContent = formatClock(snapshot.elapsedRealSec, true);
     this.hudProgressFill.style.width = `${Math.round(snapshot.progress * 100)}%`;
 
@@ -295,20 +670,37 @@ export class GameUI {
       this.hudHealthFill.style.backgroundColor = '#ef4444';
     }
 
-    // Alerta de terreno (poça / fora da pista) ou rua atual de Alphaville Gravataí
-    if (snapshot.inPuddle) {
-      this.hudSurfaceHint.textContent = '💧 Na poça! Arrasto alto';
-      this.hudSurfaceHint.className = 'surface-hint surface-hint--warn';
-    } else if (snapshot.isOffRoad) {
-      this.hudSurfaceHint.textContent = '⚠️ Fora da pista!';
-      this.hudSurfaceHint.className = 'surface-hint surface-hint--warn';
-    } else {
-      this.hudSurfaceHint.textContent = `📍 ${snapshot.currentStreet}`;
-      this.hudSurfaceHint.className = 'surface-hint';
-    }
-
-    // Banner inicial só aparece na fase "ready"
+    // Banner inicial só aparece na fase "ready" (solo)
     this.hudReadyBanner.classList.toggle('hidden', snapshot.phase !== 'ready');
+
+    // Elementos de HUD exclusivos do Duelo 1v1 Ao Vivo
+    if (snapshot.duel) {
+      this.hudOpponentMarker.classList.remove('hidden');
+      this.hudOpponentMarker.style.left = `${Math.round(snapshot.duel.opponentProgress * 100)}%`;
+
+      if (snapshot.phase === 'countdown') {
+        this.hudCountdown.classList.remove('hidden');
+        this.hudCountdownDigit.textContent = String(
+          Math.max(1, Math.ceil(snapshot.duel.countdownRemainingSec)),
+        );
+        this.hudDuelPill.classList.add('hidden');
+      } else {
+        this.hudCountdown.classList.add('hidden');
+        this.hudDuelPill.classList.remove('hidden');
+        const gapAbs = Math.abs(snapshot.duel.gapMeters);
+        if (snapshot.duel.isLeading) {
+          this.hudDuelPill.className = 'hud-duel-pill';
+          this.hudDuelPill.textContent = `🏆 1º (+${gapAbs}m) vs ${snapshot.duel.opponentName}`;
+        } else {
+          this.hudDuelPill.className = 'hud-duel-pill hud-duel-pill--behind';
+          this.hudDuelPill.textContent = `⚡ 2º (-${gapAbs}m) vs ${snapshot.duel.opponentName}`;
+        }
+      }
+    } else {
+      this.hudOpponentMarker.classList.add('hidden');
+      this.hudDuelPill.classList.add('hidden');
+      this.hudCountdown.classList.add('hidden');
+    }
   }
 
   public showFinishScreen(stats: RaceStats): void {
@@ -318,14 +710,25 @@ export class GameUI {
     this.lastFinishedStats = stats;
     this.scoreSavedForCurrentRun = false;
 
+    const trackDef = getTrackDefinition(stats.trackId);
     this.finishAthlete.textContent = stats.athleteName;
+    this.finishTrackSubtitle.textContent =
+      stats.totalLaps > 1
+        ? `Você completou as ${stats.totalLaps} voltas no ${trackDef.name}!`
+        : `Você completou o percurso de ${trackDef.name}!`;
     this.finishGrade.textContent = stats.grade ?? 'A';
     this.finishAvgPace.textContent = `${formatPace(stats.averagePaceSec)} /km`;
     this.finishTargetPace.textContent = `${formatPace(stats.targetPaceSec)} /km`;
     this.finishIdealPct.textContent = `${stats.timeInIdealPercent}%`;
     this.finishTime.textContent = formatClock(stats.elapsedRealSec, 2);
     this.finishStrides.textContent = String(stats.strideCount);
-    this.finishObstacles.textContent = `${stats.coneHits} / ${stats.puddleHits} / ${stats.carHits}`;
+    if (stats.trackId === 'parcao') {
+      this.finishObstaclesLabel.textContent = 'Corredores / Pets / Poças';
+      this.finishObstacles.textContent = `${stats.pedestrianHits} / ${stats.dogHits} / ${stats.puddleHits}`;
+    } else {
+      this.finishObstaclesLabel.textContent = 'Cones / Poças / Carros';
+      this.finishObstacles.textContent = `${stats.coneHits} / ${stats.puddleHits} / ${stats.carHits}`;
+    }
 
     // Resetar área de salvar enquanto verifica se o tempo entrou no Top 10
     this.finishPlayerName.value = getSavedPlayerName();
@@ -339,7 +742,7 @@ export class GameUI {
 
     const athleteObj = this.athletes.find((a) => a.id === stats.athleteId);
     const shortName = athleteObj ? athleteObj.name : stats.athleteName;
-    this.finishRankingTitle.textContent = `🏆 Top 10 — ${shortName}`;
+    this.finishRankingTitle.textContent = `🏆 Top 10 — ${shortName} (${trackDef.shortName})`;
     void this.loadFinishTop10(stats, null);
   }
 
@@ -529,12 +932,106 @@ export class GameUI {
   private bindButtons(): void {
     this.btnLandingPlay.addEventListener('click', () => {
       soundManager.unlock();
+      if (this.pendingInviteCode) {
+        const code = this.pendingInviteCode;
+        this.pendingInviteCode = null;
+        this.showDuelEntryScreen('join', 'select', code);
+        return;
+      }
       this.showSelectScreen();
     });
     this.btnBackLanding.addEventListener('click', () => this.showLandingScreen());
+    this.btnChooseTrack.addEventListener('click', () => {
+      soundManager.unlock();
+      this.showTrackSelectScreen();
+    });
+    this.btnSelectJoinDuel.addEventListener('click', () => {
+      soundManager.unlock();
+      this.showDuelEntryScreen('join', 'select');
+    });
+    this.btnBackAthlete.addEventListener('click', () => this.showSelectScreen());
     this.btnStartRace.addEventListener('click', () => {
       soundManager.unlock();
+      this.setPauseModalDuelMode(false);
       this.callbacks.onStartRace();
+    });
+    this.btnOpenCreateDuel.addEventListener('click', () => {
+      soundManager.unlock();
+      this.showDuelEntryScreen('create', 'track');
+    });
+    this.btnOpenJoinDuel.addEventListener('click', () => {
+      soundManager.unlock();
+      this.showDuelEntryScreen('join', 'track');
+    });
+
+    // Duelo 1v1 — Formulário Criar / Entrar
+    this.btnDuelEntryBack.addEventListener('click', () => {
+      if (this.duelEntryReturnTo === 'track') {
+        this.showTrackSelectScreen();
+      } else {
+        this.showSelectScreen();
+      }
+    });
+
+    this.btnDuelModeSame.addEventListener('click', () => {
+      this.duelAthleteMode = 'same';
+      this.btnDuelModeSame.classList.add('duel-mode-btn--active');
+      this.btnDuelModeFree.classList.remove('duel-mode-btn--active');
+    });
+    this.btnDuelModeFree.addEventListener('click', () => {
+      this.duelAthleteMode = 'free';
+      this.btnDuelModeFree.classList.add('duel-mode-btn--active');
+      this.btnDuelModeSame.classList.remove('duel-mode-btn--active');
+    });
+
+    this.duelEntryForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void this.handleDuelEntrySubmit();
+    });
+
+    // Duelo 1v1 — Lobby Ao Vivo
+    this.btnDuelLobbyLeave.addEventListener('click', () => {
+      this.callbacks.onDuelLeaveRoom();
+    });
+    this.btnDuelCopyCode.addEventListener('click', () => {
+      void this.copyTextWithFeedback(this.activeLobbyCode, `Código ${this.activeLobbyCode} copiado!`);
+    });
+    this.btnDuelShareLink.addEventListener('click', () => {
+      void this.shareDuelInviteLink(this.activeLobbyCode);
+    });
+    this.duelAthleteSelect.addEventListener('change', () => {
+      this.callbacks.onDuelChangeAthlete(this.duelAthleteSelect.value);
+    });
+    this.btnDuelStart.addEventListener('click', () => {
+      soundManager.unlock();
+      this.btnDuelStart.disabled = true;
+      this.btnDuelStart.textContent = 'INICIANDO...';
+      void this.callbacks.onDuelStartMatch().catch((err) => {
+        this.btnDuelStart.disabled = false;
+        this.btnDuelStart.textContent = '🔥 INICIAR DUELO!';
+        this.duelLobbyStatus.textContent =
+          err instanceof Error ? err.message : 'Não foi possível iniciar o duelo.';
+      });
+    });
+
+    // Duelo 1v1 — Pausa / Abandono / Resultado / Revanche
+    this.btnPauseForfeit.addEventListener('click', () => {
+      this.callbacks.onDuelForfeit();
+    });
+    this.btnDuelShareResult.addEventListener('click', () => {
+      void this.shareDuelResultText();
+    });
+    this.btnDuelRematch.addEventListener('click', () => {
+      soundManager.unlock();
+      this.btnDuelRematch.disabled = true;
+      this.btnDuelRematch.textContent = 'PREPARANDO REVANCHE...';
+      void this.callbacks.onDuelRematch().catch(() => {
+        this.btnDuelRematch.disabled = false;
+        this.btnDuelRematch.textContent = '🔥 REVANCHE!';
+      });
+    });
+    this.btnDuelExit.addEventListener('click', () => {
+      this.callbacks.onDuelLeaveRoom();
     });
 
     const handleMuteClick = () => {
@@ -543,18 +1040,41 @@ export class GameUI {
       this.syncMuteButtons();
     };
     this.btnSelectMute.addEventListener('click', handleMuteClick);
+    this.btnTrackMute.addEventListener('click', handleMuteClick);
     this.btnHudMute.addEventListener('click', handleMuteClick);
 
-    // Giro 3D do cartão de atleta (Frente: Dados <-> Verso: Top 3 Melhores Tempos)
+    // Giro 3D do cartão de atleta (Frente: Dados <-> Verso: Top 3 Melhores Tempos por Pista)
     this.btnFlipToRanking.addEventListener('click', () => {
       this.athleteFlipCard.classList.add('is-flipped');
+      this.rankingTrackIndex = this.selectedTrackIndex;
+      this.renderSelectRankingTabs();
       const athlete = this.athletes[this.selectedIndex];
-      if (athlete) {
-        void this.loadSelectTop3(athlete.id);
+      const track = this.tracks[this.rankingTrackIndex];
+      if (athlete && track) {
+        void this.loadSelectTop3(athlete.id, track.id);
+        // Pré-aquece as demais pistas no cache em background para o swipe ser instantâneo
+        for (const other of this.tracks) {
+          if (other.id !== track.id) {
+            void leaderboardService.getTopRuns(athlete.id, 3, false, other.id).catch(() => {});
+          }
+        }
       }
     });
     this.btnFlipToDetails.addEventListener('click', () => {
       this.athleteFlipCard.classList.remove('is-flipped');
+    });
+
+    // Giro 3D do cartão de pista (Frente: Dados da Pista <-> Verso: Top 3 do Atleta na Pista)
+    this.btnTrackFlipToRanking.addEventListener('click', () => {
+      this.trackFlipCard.classList.add('is-flipped');
+      const athlete = this.athletes[this.selectedIndex];
+      const track = this.tracks[this.selectedTrackIndex];
+      if (athlete && track) {
+        void this.loadTrackTop3(athlete.id, track.id);
+      }
+    });
+    this.btnTrackFlipToDetails.addEventListener('click', () => {
+      this.trackFlipCard.classList.remove('is-flipped');
     });
 
     // Salvar tempo no ranking Firestore ao concluir corrida
@@ -566,10 +1086,13 @@ export class GameUI {
     this.btnPause.addEventListener('click', () => this.callbacks.onTogglePause());
     this.btnResume.addEventListener('click', () => this.callbacks.onTogglePause());
     this.btnPauseRestart.addEventListener('click', () => this.callbacks.onRetryRace());
+    this.btnPauseTrack.addEventListener('click', () => this.callbacks.onReturnToTrackSelect());
     this.btnPauseMenu.addEventListener('click', () => this.callbacks.onReturnToMenu());
     this.btnFinishRetry.addEventListener('click', () => this.callbacks.onRetryRace());
+    this.btnFinishTrack.addEventListener('click', () => this.callbacks.onReturnToTrackSelect());
     this.btnFinishMenu.addEventListener('click', () => this.callbacks.onReturnToMenu());
     this.btnGameoverRetry.addEventListener('click', () => this.callbacks.onRetryRace());
+    this.btnGameoverTrack.addEventListener('click', () => this.callbacks.onReturnToTrackSelect());
     this.btnGameoverMenu.addEventListener('click', () => this.callbacks.onReturnToMenu());
 
     this.btnToggleTouch.addEventListener('click', () => {
@@ -583,23 +1106,355 @@ export class GameUI {
     this.btnToggleTouch.textContent = this.touchControlsVisible ? '📱 Touch: ON' : '📱 Touch: OFF';
   }
 
+  private initDuelAthleteSelect(): void {
+    this.duelAthleteSelect.innerHTML = '';
+    for (const athlete of this.athletes) {
+      const opt = document.createElement('option');
+      opt.value = athlete.id;
+      opt.textContent = `#${athlete.number} ${athlete.name} (${formatPace(athlete.targetPaceSecPerKm)}/km • ${athlete.difficulty})`;
+      this.duelAthleteSelect.appendChild(opt);
+    }
+  }
+
+  private async handleDuelEntrySubmit(): Promise<void> {
+    this.duelEntryError.classList.add('hidden');
+    this.btnDuelEntrySubmit.disabled = true;
+    const prevLabel = this.btnDuelEntrySubmit.textContent;
+    this.btnDuelEntrySubmit.textContent =
+      this.duelEntryMode === 'create' ? 'CRIANDO SALA...' : 'ENTRANDO...';
+
+    try {
+      if (this.duelEntryMode === 'create') {
+        await this.callbacks.onCreateDuelRoom({
+          rawPlayerName: this.duelNameInput.value,
+          athleteMode: this.duelAthleteMode,
+        });
+      } else {
+        await this.callbacks.onJoinDuelRoom({
+          rawCode: this.duelCodeInput.value,
+          rawPlayerName: this.duelNameInput.value,
+        });
+      }
+    } catch (err) {
+      this.duelEntryError.textContent =
+        err instanceof Error ? err.message : 'Não foi possível conectar à sala.';
+      this.duelEntryError.classList.remove('hidden');
+      this.btnDuelEntrySubmit.disabled = false;
+      this.btnDuelEntrySubmit.textContent = prevLabel;
+    }
+  }
+
+  private async copyTextWithFeedback(text: string, message: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // Fallback silencioso
+    }
+    this.duelShareFeedback.textContent = `✔ ${message}`;
+    this.duelShareFeedback.classList.remove('hidden');
+    window.setTimeout(() => {
+      this.duelShareFeedback.classList.add('hidden');
+    }, 2600);
+  }
+
+  private async shareDuelInviteLink(code: string): Promise<void> {
+    const inviteUrl = buildRoomInviteUrl(code);
+    const shareText = `⚔️ Bora um duelo ao vivo no RUIMNERS Web Game! Entre na sala ${code}:`;
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'RUIMNERS — Desafio 1v1 Ao Vivo',
+          text: shareText,
+          url: inviteUrl,
+        });
+        return;
+      } catch {
+        // Se o usuário cancelar ou falhar, cai no fallback de copiar o link
+      }
+    }
+    await this.copyTextWithFeedback(inviteUrl, 'Link de convite copiado! Cole no WhatsApp.');
+  }
+
+  private async shareDuelResultText(): Promise<void> {
+    if (!this.lastDuelShareText) return;
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'RUIMNERS — Resultado do Duelo 1v1',
+          text: this.lastDuelShareText,
+        });
+        return;
+      } catch {
+        // Fallback para copiar texto caso cancele ou não suporte
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(this.lastDuelShareText);
+    } catch {
+      // Ignora erro de permissão de clipboard
+    }
+    this.duelResultShareFeedback.textContent = '✔ Placar copiado! Agora é só colar no grupo 😄';
+    this.duelResultShareFeedback.classList.remove('hidden');
+    window.setTimeout(() => {
+      this.duelResultShareFeedback.classList.add('hidden');
+    }, 2800);
+  }
+
   private syncMuteButtons(): void {
     const label = soundManager.isMuted() ? '🔇 Mudo' : '🔊 Som';
     this.btnSelectMute.textContent = label;
+    this.btnTrackMute.textContent = label;
     this.btnHudMute.textContent = label;
   }
 
-  private async loadSelectTop3(athleteId: string): Promise<void> {
+  private initTrackStack(): void {
+    this.trackPortraitStack.innerHTML = '';
+    this.trackSlides = this.tracks.map((track) => {
+      const slide = document.createElement('div');
+      slide.className = 'portrait-slide';
+
+      const img = document.createElement('img');
+      img.className = 'athlete-portrait__img';
+      img.src = track.cardImageUrl;
+      img.alt = `${track.name} — ${track.subtitle}`;
+      img.decoding = 'async';
+      img.loading = 'eager';
+      slide.appendChild(img);
+
+      this.trackPortraitStack.appendChild(slide);
+      return slide;
+    });
+  }
+
+  private selectTrackAt(index: number, animate = true): void {
+    const count = this.tracks.length;
+    if (count === 0) return;
+    this.selectedTrackIndex = ((index % count) + count) % count;
+    const track = this.tracks[this.selectedTrackIndex];
+    this.trackFlipCard.classList.remove('is-flipped');
+    this.callbacks.onSelectTrack(track);
+    this.renderTrackCarousel(animate);
+  }
+
+  private renderTrackCarousel(animate: boolean): void {
+    const track = this.tracks[this.selectedTrackIndex];
+    const athlete = this.athletes[this.selectedIndex];
+    if (!track) return;
+
+    this.trackCounter.textContent = `PISTA ${this.selectedTrackIndex + 1} / ${this.tracks.length}`;
+    if (athlete) {
+      this.trackAthleteSummary.textContent = `#${athlete.number} ${athlete.name} • ${formatPace(athlete.targetPaceSecPerKm)} /km`;
+      this.trackRankingKicker.textContent = `RANKING — ${track.name.toUpperCase()}`;
+      this.trackRankingTitle.textContent = `🏆 Top 3 — ${athlete.name}`;
+    }
+
+    this.trackPortraitBox.style.setProperty('--athlete-color', track.accentColor);
+    this.trackBadgeNew.classList.toggle('hidden', !track.isNew);
+
+    this.trackSlides.forEach((slide, idx) => {
+      slide.classList.toggle('portrait-slide--active', idx === this.selectedTrackIndex);
+    });
+
+    this.trackBadgeNumber.textContent = `#${track.number}`;
+    this.trackBadgeNumber.style.borderColor = track.accentColor;
+    this.trackBadgeTag.textContent = track.badgeTag;
+
+    this.selectTrackName.textContent = track.name;
+    this.selectTrackSubtitle.textContent = track.subtitle;
+    this.selectTrackDistance.textContent = track.distanceLabel;
+    this.selectTrackFormat.textContent = track.formatLabel;
+    this.selectTrackChallenge.textContent = track.challengeLabel;
+
+    this.selectTrackFeature.innerHTML = `
+      <span class="athlete-trait-pill__title">${track.featureIcon} ${track.featureTitle}</span>
+      <span class="athlete-trait-pill__desc">${track.featureDesc}</span>
+    `;
+    this.selectTrackDesc.textContent = track.description;
+
+    this.selectTrackHighlights.innerHTML = '';
+    for (const item of track.highlights) {
+      const chip = document.createElement('span');
+      chip.className = 'pr-chip';
+      chip.textContent = `📍 ${item}`;
+      this.selectTrackHighlights.appendChild(chip);
+    }
+
+    if (animate) {
+      this.trackDetails.classList.remove('carousel-swap');
+      void this.trackDetails.offsetWidth;
+      this.trackDetails.classList.add('carousel-swap');
+    }
+
+    this.trackDots.innerHTML = '';
+    this.tracks.forEach((item, idx) => {
+      const dot = document.createElement('button');
+      dot.type = 'button';
+      dot.className = `carousel-dot${idx === this.selectedTrackIndex ? ' carousel-dot--active' : ''}`;
+      dot.setAttribute('role', 'tab');
+      dot.setAttribute('aria-selected', String(idx === this.selectedTrackIndex));
+      dot.setAttribute('aria-label', `Ver ${item.name}`);
+      dot.addEventListener('click', () => {
+        if (idx !== this.selectedTrackIndex) {
+          this.selectTrackAt(idx, true);
+        }
+      });
+      this.trackDots.appendChild(dot);
+    });
+  }
+
+  private bindTrackCarouselInteractions(): void {
+    this.btnTrackPrev.addEventListener('click', () => {
+      this.selectTrackAt(this.selectedTrackIndex - 1, true);
+    });
+    this.btnTrackNext.addEventListener('click', () => {
+      this.selectTrackAt(this.selectedTrackIndex + 1, true);
+    });
+
+    this.trackPortraitBox.addEventListener('pointerdown', (e) => {
+      this.trackSwipeStartX = e.clientX;
+    });
+    this.trackPortraitBox.addEventListener('pointerup', (e) => {
+      if (this.trackSwipeStartX === null) return;
+      const dx = e.clientX - this.trackSwipeStartX;
+      this.trackSwipeStartX = null;
+      if (Math.abs(dx) >= 36) {
+        if (dx < 0) {
+          this.selectTrackAt(this.selectedTrackIndex + 1, true);
+        } else {
+          this.selectTrackAt(this.selectedTrackIndex - 1, true);
+        }
+      }
+    });
+    this.trackPortraitBox.addEventListener('pointercancel', () => {
+      this.trackSwipeStartX = null;
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (this.screenTrackSelect.classList.contains('hidden')) return;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+        e.preventDefault();
+        this.selectTrackAt(this.selectedTrackIndex + 1, true);
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        e.preventDefault();
+        this.selectTrackAt(this.selectedTrackIndex - 1, true);
+      }
+    });
+  }
+
+  private renderSelectRankingTabs(): void {
+    this.selectRankingTabs.innerHTML = '';
+    this.tracks.forEach((track, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `ranking-track-tab${idx === this.rankingTrackIndex ? ' ranking-track-tab--active' : ''}`;
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(idx === this.rankingTrackIndex));
+      btn.textContent = `${track.featureIcon} ${track.shortName}`;
+      btn.addEventListener('click', () => {
+        if (idx !== this.rankingTrackIndex) {
+          const dir = idx > this.rankingTrackIndex ? 'left' : 'right';
+          this.switchSelectRankingTrack(idx, dir);
+        }
+      });
+      this.selectRankingTabs.appendChild(btn);
+    });
+  }
+
+  private switchSelectRankingTrack(index: number, slideDir: 'left' | 'right'): void {
+    const count = this.tracks.length;
+    if (count === 0) return;
+    this.rankingTrackIndex = ((index % count) + count) % count;
+    this.renderSelectRankingTabs();
+
+    const athlete = this.athletes[this.selectedIndex];
+    const track = this.tracks[this.rankingTrackIndex];
+    if (athlete && track) {
+      void this.loadSelectTop3(athlete.id, track.id, slideDir);
+    }
+  }
+
+  private bindRankingSwipeInteractions(): void {
+    this.selectRankingBack.addEventListener('pointerdown', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('button')) return;
+      this.rankingSwipeStart = { x: e.clientX, y: e.clientY };
+    });
+
+    this.selectRankingBack.addEventListener('pointerup', (e) => {
+      if (!this.rankingSwipeStart) return;
+      const dx = e.clientX - this.rankingSwipeStart.x;
+      const dy = e.clientY - this.rankingSwipeStart.y;
+      this.rankingSwipeStart = null;
+
+      if (Math.abs(dx) >= 32 && Math.abs(dx) > Math.abs(dy)) {
+        if (dx < 0) {
+          this.switchSelectRankingTrack(this.rankingTrackIndex + 1, 'left');
+        } else {
+          this.switchSelectRankingTrack(this.rankingTrackIndex - 1, 'right');
+        }
+      }
+    });
+
+    this.selectRankingBack.addEventListener('pointercancel', () => {
+      this.rankingSwipeStart = null;
+    });
+  }
+
+  private async loadSelectTop3(
+    athleteId: string,
+    trackId: TrackId = 'alphaville',
+    slideDir?: 'left' | 'right',
+  ): Promise<void> {
     const token = ++this.selectTop3RequestToken;
-    this.selectTop3List.innerHTML = `<div class="ranking-empty">Carregando melhores tempos...</div>`;
+    const trackDef = getTrackDefinition(trackId);
+    const athlete = this.athletes.find((a) => a.id === athleteId);
+    if (athlete) {
+      this.selectRankingTitle.textContent = `🏆 Top 3 — ${athlete.name}`;
+    }
+
+    const applySlideAnimation = () => {
+      if (!slideDir) return;
+      this.selectTop3List.classList.remove('ranking-slide-left', 'ranking-slide-right');
+      void this.selectTop3List.offsetWidth;
+      this.selectTop3List.classList.add(
+        slideDir === 'left' ? 'ranking-slide-left' : 'ranking-slide-right',
+      );
+    };
+
+    this.selectTop3List.innerHTML = `<div class="ranking-empty">Carregando ${trackDef.shortName}...</div>`;
 
     try {
-      const top3 = await leaderboardService.getTopRuns(athleteId, 3);
+      const top3 = await leaderboardService.getTopRuns(athleteId, 3, false, trackId);
       if (token !== this.selectTop3RequestToken) return;
-      this.renderRankingList(this.selectTop3List, top3, null, 'Nenhum tempo salvo ainda — seja o 1º!');
+      this.renderRankingList(
+        this.selectTop3List,
+        top3,
+        null,
+        `Nenhum tempo em ${trackDef.shortName} ainda — seja o 1º!`,
+      );
+      applySlideAnimation();
     } catch {
       if (token !== this.selectTop3RequestToken) return;
       this.selectTop3List.innerHTML = `<div class="ranking-empty">Ranking indisponível no momento.</div>`;
+    }
+  }
+
+  private async loadTrackTop3(athleteId: string, trackId: TrackId): Promise<void> {
+    const token = ++this.trackTop3RequestToken;
+    this.trackTop3List.innerHTML = `<div class="ranking-empty">Carregando melhores tempos...</div>`;
+
+    try {
+      const top3 = await leaderboardService.getTopRuns(athleteId, 3, false, trackId);
+      if (token !== this.trackTop3RequestToken) return;
+      this.renderRankingList(
+        this.trackTop3List,
+        top3,
+        null,
+        'Nenhum tempo salvo nesta pista ainda — seja o 1º!',
+      );
+    } catch {
+      if (token !== this.trackTop3RequestToken) return;
+      this.trackTop3List.innerHTML = `<div class="ranking-empty">Ranking indisponível no momento.</div>`;
     }
   }
 
@@ -611,7 +1466,7 @@ export class GameUI {
     this.finishTop10List.innerHTML = `<div class="ranking-empty">Carregando Top 10...</div>`;
 
     try {
-      const top10 = await leaderboardService.getTopRuns(stats.athleteId, 10, true);
+      const top10 = await leaderboardService.getTopRuns(stats.athleteId, 10, true, stats.trackId);
       if (token !== this.finishTop10RequestToken) return;
 
       this.renderRankingList(
@@ -661,6 +1516,7 @@ export class GameUI {
         this.lastFinishedStats.athleteId,
         result.rankPosition,
         this.lastFinishedStats.elapsedRealSec,
+        this.lastFinishedStats.trackId,
       );
       this.scoreSavedForCurrentRun = true;
       this.finishPlayerName.disabled = true;
