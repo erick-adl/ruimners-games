@@ -26,7 +26,7 @@ Comunique-se sempre em **Português do Brasil**, de forma clara e direta.
 ## Mapa de Arquitetura
 
 - `src/main.ts` — Bootstrap, aplicação do tema remoto (`loadThemeSettings`), `soundManager.installUnlockListeners()`, pré-carregamento + decodificação de imagens e conexão entre `GameUI`, `GameInput` e `GameEngine`.
-- `src/data/athletes.ts` — Cadastro dos **18 atletas reais** (`atleta-01` a `atleta-18`, incluindo o especial `#16 Padre Walker` com `dashVisual: 'green_eclipse'`) com paces e RPs reais do Strava.
+- `src/data/athletes.ts` — Cadastro dos **19 atletas reais** (`atleta-01` a `atleta-19`, incluindo o especial `#16 Padre Walker` com `dashVisual: 'green_eclipse'`) com paces e RPs reais do Strava.
 - `src/game/config.ts` — Constantes centralizadas de física, obstáculos, trânsito, power-up dash e ritmo.
 - `src/game/types.ts` — Contratos de tipos (`RunnerState`, `PaceMeterState`, `TrackObstacle`, `TrackPowerup`, `TrafficCar`, `GameOverReason`, `HudSnapshot`, `RaceStats`).
 - `src/game/physics.ts` — Impulso de passada + arrasto exponencial, suavização EMA, colisões (cones, poças, OBB de carros estacionados) e mecânica do **Raio RUIMNERS** (`dashTimerSec`).
@@ -74,4 +74,4 @@ Comunique-se sempre em **Português do Brasil**, de forma clara e direta.
 ## Projeto Irmão (`../ruimners-check-in/`)
 
 - O site de check-in do grupo fica em `../ruimners-check-in/` (HTML estático no GitHub Pages com Firebase próprio `ruimners-check-in`).
-- A surpresa de Natal (modal de presente em 3 toques + botão `🎁 Abrir` ao lado do nome na lista) está 100% isolada em `../ruimners-check-in/christmas-gift.js` (com toggle `const ATIVO = true;` e correção de áudio iOS inclusa) para fácil remoção após o Natal.
+- O acesso ao jogo (`https://ruimners-games.web.app`) fica fixo no card `#btn-ruimners-game` (**`ENTRE NO JOGO DOS RUIMNERS.`**) logo acima da seção **Nossos Parceiros** em `../ruimners-check-in/index.html` (a surpresa temporária de Natal `christmas-gift.js` já foi removida).

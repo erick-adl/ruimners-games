@@ -16,6 +16,7 @@ import atleta15Portrait from '../assets/images/atletas/atleta-15.jpeg';
 import atleta16Portrait from '../assets/images/atletas/atleta-16.jpeg';
 import atleta17Portrait from '../assets/images/atletas/atleta-17.jpeg';
 import atleta18Portrait from '../assets/images/atletas/atleta-18.jpeg';
+import atleta19Portrait from '../assets/images/atletas/atleta-19.jpeg';
 
 export type AthleteTraitId = 'marathon_engine' | 'turbo_boost' | 'agile_stride';
 
@@ -436,5 +437,25 @@ export const ATHLETES: Athlete[] = [
     description: 'Sub-30 cravado nos 5K e energia lá em cima! Exige dedo calmo e bem controlado para segurar o pace 5:59.',
     stravaHighlights: ['5K 29:56', '1K 5:02', '2 mi 17:36'],
     portraitUrl: atleta18Portrait,
+  },
+  {
+    id: 'atleta-19',
+    number: '19',
+    name: 'Aquila',
+    nickname: 'Sub-49 nos 10K',
+    targetPaceSecPerKm: 294, // 4:54 /km (10K em 48:56)
+    paceToleranceSec: 18,
+    difficulty: 'Médio',
+    traitId: 'turbo_boost',
+    impulseMultiplier: 1.0,
+    dragMultiplier: 1.0,
+    jerseyColor: '#18181b',
+    accentColor: '#c8ff00',
+    shortsColor: '#09090b',
+    skinTone: '#d69766',
+    hairColor: '#18181b',
+    description: 'Sub-4 no 1K, 5K em 23:19 e sub-49 cravado nos 10K! Uniforme preto e neon no corpo e explosão forte até os 15K.',
+    stravaHighlights: ['10K 48:56', '5K 23:19', '15K 1:19:46'],
+    portraitUrl: atleta19Portrait,
   },
 ];

@@ -125,8 +125,8 @@ describe('paceMeter', () => {
     expect(m1.health).toBeGreaterThan(m2.health);
   });
 
-  it('valida que todos os 18 atletas reais têm retrato, IDs únicos, passiva, pace jogável e RPs do Strava', () => {
-    expect(ATHLETES).toHaveLength(18);
+  it('valida que todos os 19 atletas reais têm retrato, IDs únicos, passiva, pace jogável e RPs do Strava', () => {
+    expect(ATHLETES).toHaveLength(19);
     const ids = new Set<string>();
     const numbers = new Set<string>();
     for (const athlete of ATHLETES) {
