@@ -16,7 +16,7 @@ import {
 } from './services/analytics';
 import { isPreviewEnvironment } from './services/leaderboard';
 import { DuelRoomSession, readRoomCodeFromUrl } from './services/multiplayer';
-import { DEFAULT_THEME, loadThemeSettings } from './services/remoteConfig';
+import { DEFAULT_THEME, loadThemeSettings, readThemeFromSearch } from './services/remoteConfig';
 import { GameUI } from './ui/screens';
 
 function applyLandingThemeVisuals(theme: SeasonTheme): string {
@@ -26,6 +26,7 @@ function applyLandingThemeVisuals(theme: SeasonTheme): string {
   const landingArtImg = document.getElementById('landing-art-img') as HTMLImageElement | null;
   if (landingArtImg) {
     landingArtImg.src = decorator.landingImageUrl;
+    landingArtImg.alt = `${decorator.pageTitle} — Largada`;
   }
 
   const landingScreen = document.getElementById('screen-landing');
@@ -42,7 +43,9 @@ function bootstrap(): void {
     throw new Error('Canvas #game-canvas não encontrado.');
   }
 
-  const initialLandingUrl = applyLandingThemeVisuals(DEFAULT_THEME);
+  const bootTheme: SeasonTheme =
+    readThemeFromSearch(window.location.search) ?? DEFAULT_THEME;
+  const initialLandingUrl = applyLandingThemeVisuals(bootTheme);
   soundManager.installUnlockListeners();
   installViewportZoomGuard();
 
@@ -54,7 +57,7 @@ function bootstrap(): void {
 
   let selectedAthlete: Athlete = ATHLETES[0];
   let selectedTrack: TrackDefinition = TRACKS[0];
-  let currentTheme: SeasonTheme = DEFAULT_THEME;
+  let currentTheme: SeasonTheme = bootTheme;
   let engine: GameEngine | null = null;
 
   // Sessão de Duelo 1v1 Ao Vivo via Cloud Firestore

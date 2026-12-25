@@ -1,4 +1,4 @@
-import landPageNatal from '../../assets/images/land_page.png';
+import landPageNatal from '../../assets/images/land_page_natal.png';
 import windBannerNatal from '../../assets/images/avulso/wind-banner-natal.png';
 import type { TrackPoint } from '../types';
 import type { ScenarioThemeDecorator } from './types';

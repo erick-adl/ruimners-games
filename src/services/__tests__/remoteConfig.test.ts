@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getThemeDecorator } from '../../game/themes';
 import {
   DEFAULT_THEME,
   loadThemeSettings,
@@ -57,5 +58,13 @@ describe('remoteConfig (temas sazonais)', () => {
       repo: { fetchThemeDoc: async () => ({ activeTheme: 'natal' }) },
     });
     expect(remoteNatal.activeTheme).toBe('natal');
+  });
+
+  it('usa capas distintas para os temas default e natal', () => {
+    const def = getThemeDecorator('default');
+    const natal = getThemeDecorator('natal');
+    expect(def.landingImageUrl).toContain('land_page_default');
+    expect(natal.landingImageUrl).toContain('land_page_natal');
+    expect(def.landingImageUrl).not.toBe(natal.landingImageUrl);
   });
 });

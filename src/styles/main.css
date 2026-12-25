@@ -83,7 +83,7 @@ button {
   touch-action: pan-y;
 }
 
-/* 1. Tela de Apresentação / Capa (arte land_page.png limpa + título no céu + botão CORRER! no asfalto) */
+/* 1. Tela de Apresentação / Capa (arte land_page_default.png / land_page_natal.png por tema) */
 .screen--landing {
   background: #060b18;
   backdrop-filter: none;
@@ -101,7 +101,7 @@ button {
 
 .screen--landing::before {
   z-index: -2;
-  background-image: var(--landing-bg-url, url('../assets/images/land_page.png'));
+  background-image: var(--landing-bg-url, url('../assets/images/land_page_default.png'));
   background-size: cover;
   background-position: center 55%;
   background-repeat: no-repeat;
